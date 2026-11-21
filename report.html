@@ -759,6 +759,14 @@ async function saveEdit() {
     let result;
     try { result = JSON.parse(await res.text()); } catch(e) { result = { status: 'error' }; }
     if (result.status !== 'ok') {
+      // 修正した結果、同じ日付・現場・作業者の別の日報とかぶる場合（GAS が 'duplicate:山田、澤田' を返す）
+      const dup = /^duplicate:(.*)$/.exec(String(result.message || ''));
+      if (dup) {
+        alert(`${formatDate(date)}「${site}」には、${dup[1]}さんの別の日報がすでにあります。\n\n2重登録になるので、この内容には修正できません。`);
+        btn.disabled = false;
+        btn.textContent = '保存する';
+        return;
+      }
       const msg = result.message === 'unknown action'
         ? 'GASが古いままです。GASを新バージョンで再デプロイしてください'
         : gasErrorText(result.message, '保存に失敗しました', '保存');

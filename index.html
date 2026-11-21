@@ -278,7 +278,7 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
     <p class="hint" style="text-align:left;margin-top:6px;">集計用です。LINEの日報には載りません</p>
   </div>
   <div class="action-row">
-    <button class="btn primary" onclick="generateReport()">日報を生成</button>
+    <button class="btn primary" id="generateBtn" onclick="generateReport()">日報を生成</button>
     <button class="btn clear" onclick="clearForm()">クリア</button>
   </div>
   <div id="outputArea" style="display:none;">
@@ -710,6 +710,11 @@ async function saveEditReport() {
   if (!result) {
     btn.disabled = false;
     btn.textContent = '修正を保存';
+    const dup = duplicateFromError(lastGasError);
+    if (dup) {
+      alert(`${formatDate(date)}「${site}」には、${dup.join('、')}さんの別の日報がすでにあります。\n\n2重登録になるので、この内容には修正できません。`);
+      return;
+    }
     const msg = result === null
       ? '通信できませんでした。電波の良いところで試してください'
       : (lastGasError === 'not found'
@@ -939,7 +944,46 @@ function formatDate(dateStr) {
   return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日（${wd}）`;
 }
 
-function generateReport() {
+/* ---------- 2重登録の防止 ----------
+ * 同じ日付・同じ現場で、作業者が1人でもかぶる日報があれば重複とみなす。
+ * 最終的な判定は GAS 側でも行う（2台で同時に保存した場合に備えて）。
+ */
+function findDuplicateReport(reports, date, site, workers, excludeId) {
+  const names = String(workers || '').split('、').map(w => w.trim()).filter(Boolean);
+  for (const r of reports) {
+    if (excludeId && r.id === excludeId) continue;
+    if (String(r.date || '').substring(0, 10).replace(/\//g, '-') !== date) continue;
+    if (String(r.site || '').trim() !== String(site || '').trim()) continue;
+    const overlap = String(r.workers || '').split('、').map(w => w.trim()).filter(w => w && names.includes(w));
+    if (overlap.length > 0) return overlap;
+  }
+  return null;
+}
+
+function duplicateMessage(date, site, overlap) {
+  return `${formatDate(date)}「${site}」には、${overlap.join('、')}さんの日報がすでに登録されています。\n\n2重登録になるので保存できません。\n内容を直したいときは、トップの「日報を確認」から修正してください。`;
+}
+
+// GAS が重複で断ってきたときのエラー（'duplicate:山田、澤田'）から作業者名を取り出す
+function duplicateFromError(message) {
+  const m = /^duplicate:(.*)$/.exec(String(message || ''));
+  return m ? m[1].split('、').filter(Boolean) : null;
+}
+
+// 最新の日報一覧を取ってくる。取れなければ端末のキャッシュを使う
+async function fetchReportsForCheck() {
+  try {
+    const res = await fetch(GAS_URL + '?type=reports');
+    const data = await res.json();
+    if (data.status === 'ok') {
+      try { localStorage.setItem('cache_reports', JSON.stringify(data.data)); } catch(e) {}
+      return data.data;
+    }
+  } catch(e) {}
+  try { return JSON.parse(localStorage.getItem('cache_reports') || '[]'); } catch(e) { return []; }
+}
+
+async function generateReport() {
   const date = document.getElementById('reportDate').value;
   const site = getInputSite();
   const start = document.getElementById('startTime').value;
@@ -955,6 +999,20 @@ function generateReport() {
   }
   if (selectedWorkers.length === 0) { alert('作業者を選択してください'); return; }
   if (tasks.length === 0) { alert('作業内容を1つ以上入力してください'); return; }
+
+  // LINE 用にコピーする前に、同じ日報がもう登録されていないか確かめる
+  const genBtn = document.getElementById('generateBtn');
+  genBtn.disabled = true;
+  genBtn.textContent = '確認中...';
+  const overlap = findDuplicateReport(await fetchReportsForCheck(), date, site, selectedWorkers.join('、'), '');
+  genBtn.disabled = false;
+  genBtn.textContent = '日報を生成';
+  if (overlap) {
+    document.getElementById('outputArea').style.display = 'none';
+    alert(duplicateMessage(date, site, overlap));
+    return;
+  }
+
   const dateLabel = formatDate(date);
   const timeStr = (start && end) ? `${start} 〜 ${end}` : (start ? `${start} 〜` : '―');
   let report = `【日報】${dateLabel}\n`;
@@ -1008,6 +1066,13 @@ async function copyAndRegister() {
       bento: document.getElementById('bento').checked
     });
     if (ok === false) {
+      const dup = duplicateFromError(lastGasError);
+      if (dup) {
+        // 生成のあとに、別のスマホから同じ日報が保存されていた場合
+        btn.textContent = '登録済みのため保存できません';
+        alert(duplicateMessage(currentReport.date, currentReport.site, dup) + '\n\n※ 日報はコピーされていますが、LINEには送らないでください。');
+        return;
+      }
       btn.textContent = 'コピー ＆ カレンダー登録';
       btn.disabled = false;
       showToast(gasErrorText(lastGasError, 'コピーはできましたが、保存に失敗しました'), 'red');

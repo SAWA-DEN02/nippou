@@ -126,11 +126,48 @@ function doGet(e) {
 
 /* ---------- 日報 ---------- */
 
+// 同じ日付・同じ現場で、作業者が1人でもかぶっている日報を探す（2重登録の防止）。
+// 見つかったら、かぶっている作業者名の配列を返す。無ければ null。
+// excludeId … 修正のときは自分自身を除くために渡す
+function findDuplicateReport(rows, date, site, workers, excludeId) {
+  const names = splitWorkers(workers);
+  for (let i = 1; i < rows.length; i++) {
+    if (excludeId && String(rows[i][REPORT_ID_COL - 1] || '') === String(excludeId)) continue;
+    if (toDateStr(rows[i][0]).replace(/\//g, '-') !== String(date)) continue;
+    if (String(rows[i][1] || '').trim() !== String(site || '').trim()) continue;
+    const overlap = splitWorkers(rows[i][2]).filter(w => names.indexOf(w) >= 0);
+    if (overlap.length > 0) return overlap;
+  }
+  return null;
+}
+
+function splitWorkers(v) {
+  return String(v || '').split('、').map(w => w.trim()).filter(w => w !== '');
+}
+
+function duplicateResponse(overlap) {
+  // 画面側は message が 'duplicate:' で始まるかで判定し、後ろの作業者名を表示に使う
+  return respond({ status: 'error', message: 'duplicate:' + overlap.join('、') });
+}
+
 function saveReport(data) {
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const sheet = getOrCreateSheet(ss, 'reports');
   ensureReportSheet(sheet);
 
+  // 2台で同時に保存したときに、チェックをすり抜けて両方入らないようにする
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const overlap = findDuplicateReport(sheet.getDataRange().getValues(), data.date, data.site, data.workers, '');
+    if (overlap) return duplicateResponse(overlap);
+    return saveReportRow(sheet, data);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveReportRow(sheet, data) {
   const id = Utilities.getUuid();
   let eventId = '';
   try {
@@ -156,7 +193,20 @@ function updateReport(data) {
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const sheet = getOrCreateSheet(ss, 'reports');
   ensureReportSheet(sheet);
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    return updateReportRow(sheet, data);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateReportRow(sheet, data) {
   const rows = sheet.getDataRange().getValues();
+  // 修正した結果、別の日報とかぶる場合も止める（自分自身は除く）
+  const overlap = findDuplicateReport(rows, data.date, data.site, data.workers, data.id);
+  if (overlap) return duplicateResponse(overlap);
   for (let i = 1; i < rows.length; i++) {
     if (String(rows[i][REPORT_ID_COL - 1] || '') !== String(data.id)) continue;
     const rowNum = i + 1;
