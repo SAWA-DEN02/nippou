@@ -31,6 +31,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 .bar div { height: 100%; background: #1D9E75; border-radius: 3px; }
 .bar div.warn { background: #f0b429; }
 .bar div.over { background: #e53935; }
+.doc-tag { font-size: 11px; font-weight: 400; color: #7fe3c0; border: 1px solid rgba(29,158,117,0.5); border-radius: 99px; padding: 1px 7px; margin-left: 4px; white-space: nowrap; }
 .no-contract { font-size: 12px; color: #f0b429; }
 .row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 14px; gap: 8px; }
 .row:last-child { border-bottom: none; }
@@ -207,7 +208,7 @@ function renderList() {
   shownSites = list.map(s => s.site);
   list.forEach((s, i) => {
     html += `<div class="card site-card" onclick="openSite(shownSites[${i}])">
-      <div class="site-name"><span>${escHtml(s.site)}</span><span class="arr">›</span></div>`;
+      <div class="site-name"><span>${escHtml(s.site)}${s.contract && s.contract.fromLedger ? ` <span class="doc-tag">📄 ${escHtml(s.contract.contractId)}</span>` : ''}</span><span class="arr">›</span></div>`;
     if (s.contract) {
       const pct = s.contractTotal > 0 ? s.costTotal / s.contractTotal * 100 : 0;
       html += `<div class="nums">
@@ -259,6 +260,13 @@ function renderDetail() {
     </div>
 
     <div class="section-title">請負金額</div>
+    ${s.contract && s.contract.fromLedger ? `
+    <div class="card">
+      <div class="row"><div class="k">📄 契約書 ${escHtml(s.contract.contractId)}<small>${escHtml(s.contract.contractName)}${s.contract.partner ? `（${escHtml(s.contract.partner)}）` : ''}</small></div></div>
+      <div class="row"><div class="k">契約金額</div><div class="v">${yen(s.contract.amount)}（${escHtml(s.contract.tax === '内税' ? '税込' : '税抜')}）</div></div>
+      ${s.contract.tax !== '内税' ? `<div class="row"><div class="k">税込</div><div class="v">${yen(s.contractTotal)}</div></div>` : ''}
+      <div class="hint" style="margin-top:6px;">パソコンの契約書台帳から読み込んだ金額です。変えるときは台帳を直して、もう一度連携してください。</div>
+    </div>` : `
     <div class="card">
       <div class="flex">
         <input type="number" inputmode="numeric" class="input" id="ctAmount" placeholder="例：1500000" value="${escHtml(c.amount)}">
@@ -271,7 +279,7 @@ function renderDetail() {
       <input type="text" class="input" id="ctMemo" placeholder="例：元請 ○○建設" value="${escHtml(c.memo)}">
       <button class="btn" id="ctSave" onclick="saveContract()">請負金額を保存</button>
       ${s.contract && s.contract.tax !== '内税' ? `<div class="hint" style="margin-top:8px;">税込 ${yen(s.contractTotal)}（外税 ${yen(s.contract.amount)} ＋ 消費税10%）</div>` : ''}
-    </div>
+    </div>`}
 
     <div class="section-title">経費の内訳<span class="hint">金額はすべて税込</span></div>
     <div class="card">
@@ -327,7 +335,9 @@ async function saveContract() {
     render();
   } else {
     btn.disabled = false; btn.textContent = '請負金額を保存';
-    showToast(res === null ? failText('通信できませんでした。電波の良いところでもう一度試してください') : failText('保存できませんでした'), true);
+    showToast(res === null ? failText('通信できませんでした。電波の良いところでもう一度試してください')
+      : lastGasError === 'from ledger' ? 'この現場は契約書台帳の金額を使っています。台帳を直してください'
+      : failText('保存できませんでした'), true);
   }
 }
 

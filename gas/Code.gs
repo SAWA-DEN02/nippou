@@ -15,6 +15,7 @@
  *   schedules … A:ID B:日付 C:現場名 D:作業者 E:メモ
  *   costRates … A:作業者 B:現場名（空なら基本単価） C:単価（1日） D:税（外税/内税）
  *   contracts … A:現場名 B:請負金額 C:税（外税/内税） D:メモ
+ *                E:管理番号 F:契約名 G:相手先 H:元（「契約書」なら契約書台帳から送られてきた行）
  *   expenses  … A:ID B:現場名 C:日付 D:内容 E:金額
  *   ※ costRates は請負経費管理用（作業者さんに払う単価）。請求書用の rates とは別。
  *
@@ -50,6 +51,7 @@ function doPost(e) {
     else if (action === 'deleteSchedule') return deleteSchedule(data.id);
     else if (action === 'saveCostRate') return saveCostRate(data);
     else if (action === 'saveContract') return saveContract(data);
+    else if (action === 'syncContracts') return syncContracts(data.list);
     else if (action === 'addExpense') return addExpense(data);
     else if (action === 'deleteExpense') return deleteExpense(data.id);
     else return respond({ status: 'error', message: 'unknown action' });
@@ -367,7 +369,9 @@ function joinWorkers(workers) {
 /* ---------- 請負経費管理 ---------- */
 
 const COST_RATE_HEADER = ['作業者', '現場名', '単価', '税'];
-const CONTRACT_HEADER = ['現場名', '請負金額', '税', 'メモ'];
+// E〜H列は契約書台帳から送られてきた行だけに入る（H列が「契約書」）。手入力の行は空。
+const CONTRACT_HEADER = ['現場名', '請負金額', '税', 'メモ', '管理番号', '契約名', '相手先', '元'];
+const CONTRACT_FROM_LEDGER = '契約書';
 const EXPENSE_HEADER = ['ID', '現場名', '日付', '内容', '金額'];
 
 function getHeaderedSheet(ss, name, header) {
@@ -390,7 +394,9 @@ function getCostData(ss) {
       worker: String(r[0]), site: String(r[1] || ''), rate: Number(r[2]) || 0, tax: normTax(r[3])
     })),
     contracts: contractRows.filter(r => r[0] !== '').map(r => ({
-      site: String(r[0]), amount: Number(r[1]) || 0, tax: normTax(r[2]), memo: String(r[3] || '')
+      site: String(r[0]), amount: Number(r[1]) || 0, tax: normTax(r[2]), memo: String(r[3] || ''),
+      contractId: String(r[4] || ''), contractName: String(r[5] || ''), partner: String(r[6] || ''),
+      fromLedger: r[7] === CONTRACT_FROM_LEDGER
     })),
     expenses: expenseRows.filter(r => r[0] !== '').map(r => ({
       id: String(r[0]), site: String(r[1]), date: toDateStr(r[2]), item: String(r[3] || ''), amount: Number(r[4]) || 0
@@ -433,17 +439,54 @@ function saveContract(data) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'contracts', CONTRACT_HEADER);
+    const sheet = getContractSheet();
     const rows = sheet.getDataRange().getValues();
-    const values = [site, Number(data.amount) || 0, normTax(data.tax), String(data.memo || '')];
+    const values = [site, Number(data.amount) || 0, normTax(data.tax), String(data.memo || ''), '', '', '', ''];
     for (let i = 1; i < rows.length; i++) {
       if (String(rows[i][0]) === site) {
-        sheet.getRange(i + 1, 1, 1, 4).setValues([values]);
+        // 契約書から来た金額は、契約書台帳のほうで直してもらう
+        if (rows[i][7] === CONTRACT_FROM_LEDGER) return respond({ status: 'error', message: 'from ledger' });
+        sheet.getRange(i + 1, 1, 1, CONTRACT_HEADER.length).setValues([values]);
         return respond({ status: 'ok' });
       }
     }
     sheet.appendRow(values);
     return respond({ status: 'ok' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getContractSheet() {
+  const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'contracts', CONTRACT_HEADER);
+  // 以前の4列だけの見出しを、8列に広げておく
+  if (sheet.getMaxColumns() < CONTRACT_HEADER.length) {
+    sheet.insertColumnsAfter(sheet.getMaxColumns(), CONTRACT_HEADER.length - sheet.getMaxColumns());
+  }
+  sheet.getRange(1, 1, 1, CONTRACT_HEADER.length).setValues([CONTRACT_HEADER]);
+  return sheet;
+}
+
+// パソコンの契約書台帳から、日報の現場名と紐づいた契約をまとめて受け取る。
+// 契約書から来た行（H列「契約書」）はすべて入れ替える。同じ現場に手入力の行があれば契約書のほうを優先する。
+// list … [{ site, amount, tax, contractId, contractName, partner }]
+function syncContracts(list) {
+  if (!Array.isArray(list)) return respond({ status: 'error', message: 'list required' });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getContractSheet();
+    const rows = sheet.getDataRange().getValues().slice(1).map(r => r.slice(0, CONTRACT_HEADER.length));
+    const sites = new Set(list.map(c => String(c.site || '')));
+    const keep = rows.filter(r => r[0] !== '' && r[7] !== CONTRACT_FROM_LEDGER && !sites.has(String(r[0])));
+    const add = list.filter(c => c.site).map(c => [
+      String(c.site), Number(c.amount) || 0, normTax(c.tax), '',
+      String(c.contractId || ''), String(c.contractName || ''), String(c.partner || ''), CONTRACT_FROM_LEDGER
+    ]);
+    const all = keep.concat(add);
+    if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, CONTRACT_HEADER.length).clearContent();
+    if (all.length) sheet.getRange(2, 1, all.length, CONTRACT_HEADER.length).setValues(all);
+    return respond({ status: 'ok', count: add.length });
   } finally {
     lock.releaseLock();
   }
