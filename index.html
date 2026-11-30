@@ -256,9 +256,10 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
   <div class="section">
     <label>作業時間</label>
     <div class="time-row">
-      <input type="time" id="startTime">
+      <!-- 基本は 8:00〜17:00 なので最初から入れておく（変更も可） -->
+      <input type="time" id="startTime" value="08:00">
       <span class="time-sep">〜</span>
-      <input type="time" id="endTime">
+      <input type="time" id="endTime" value="17:00">
     </div>
   </div>
   <div class="section">
@@ -1128,7 +1129,10 @@ function clearForm() {
   document.getElementById('siteName').value = '';
   document.getElementById('newSiteInput').value = '';
   onSiteChange();
-  ['startTime','endTime','parking','highway','notes'].forEach(id => document.getElementById(id).value = '');
+  ['parking','highway','notes'].forEach(id => document.getElementById(id).value = '');
+  // 作業時間は基本の 8:00〜17:00 に戻す
+  document.getElementById('startTime').value = '08:00';
+  document.getElementById('endTime').value = '17:00';
   document.getElementById('bento').checked = false;
   document.getElementById('taskList').innerHTML = '';
   document.getElementById('outputArea').style.display = 'none';
