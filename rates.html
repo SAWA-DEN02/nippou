@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="単価表">
+<meta name="theme-color" content="#0a0a1a">
+<title>単価表</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0a0a1a; color: #fff; min-height: 100vh; }
+.container { padding: 8px 16px 40px; max-width: 480px; margin: auto; }
+.links { display: flex; justify-content: space-between; }
+.back-link { display: inline-block; color: rgba(255,255,255,0.5); font-size: 13px; text-decoration: none; padding: 6px 0; }
+.top-title { text-align: center; padding: 4px 0 12px; }
+.top-title .badge { display: inline-block; border: 1px solid #1D9E75; color: #1D9E75; font-size: 9px; font-weight: 700; padding: 2px 8px; border-radius: 99px; letter-spacing: 0.1em; margin-bottom: 6px; }
+.top-title .title { font-size: 17px; font-weight: 700; text-shadow: 0 0 10px rgba(29,158,117,0.8); }
+.tab-row { display: flex; gap: 8px; margin-bottom: 14px; }
+.tab { flex: 1; padding: 10px; border-radius: 10px; cursor: pointer; font-size: 14px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); text-align: center; }
+.tab.active { background: rgba(29,158,117,0.2); border-color: #1D9E75; color: #1D9E75; }
+.card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 8px 14px; margin-bottom: 10px; }
+.w-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,0.05); }
+.w-row:last-child { border-bottom: none; }
+.w-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-name small { display: block; font-size: 11px; font-weight: 400; color: rgba(255,255,255,0.4); margin-top: 2px; }
+.input { background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; color: #fff; font-size: 16px; padding: 9px 10px; font-family: inherit; }
+.input:focus { outline: none; border-color: #1D9E75; }
+.input.changed { border-color: #f0b429; }
+select.input option { background: #1a1a2e; }
+.rate-in { width: 110px; text-align: right; }
+.tax-in { width: 78px; }
+.full { width: 100%; }
+.btn { width: 100%; margin-top: 8px; padding: 13px; border-radius: 12px; border: none; background: #1D9E75; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+.btn:disabled { opacity: 0.5; }
+.hint { font-size: 12px; color: rgba(255,255,255,0.45); line-height: 1.7; margin-bottom: 12px; }
+.empty { text-align: center; padding: 30px 0; font-size: 14px; color: rgba(255,255,255,0.35); }
+#toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 12px 22px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 999; max-width: 86vw; text-align: center; line-height: 1.5; color: #fff; background: #1D9E75; }
+#toast.red { background: #e53935; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="links">
+    <a class="back-link" href="./">‹ 日報アプリへ</a>
+    <a class="back-link" href="cost.html" style="color:#1D9E75;">💰 請負経費管理 ›</a>
+  </div>
+  <div class="top-title">
+    <div class="badge">⚡ ELECTRICAL WORK</div>
+    <div class="title">💴 単価表</div>
+  </div>
+  <div id="content"><div class="empty">読み込み中...</div></div>
+</div>
+<div id="toast"></div>
+
+<script>
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbyFkpTdMK815NKHOgawnBzSs6CYLKudXZMunQsD2aBZG0d6FsdDZWmWIwhuii7S-AEy/exec';
+
+let workers = [], sites = [], rates = [];
+let tab = 'base';
+let currentSite = '';
+
+function escHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function yen(n) { return '¥' + Math.round(n).toLocaleString(); }
+function showToast(msg, red) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = red ? 'red' : ''; t.style.opacity = '1';
+  setTimeout(() => { t.style.opacity = '0'; }, 2500);
+}
+function isAdmin() {
+  try { return localStorage.getItem('nippou_admin') === 'yes'; } catch(e) { return false; }
+}
+
+let lastGasError = '';
+async function gasPost(data) {
+  lastGasError = '';
+  try {
+    const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data) });
+    const result = await res.json();
+    if (!result || result.status !== 'ok') { lastGasError = (result && result.message) || ''; return false; }
+    return result;
+  } catch(e) { return null; }
+}
+
+async function loadData() {
+  document.getElementById('content').innerHTML = '<div class="empty">読み込み中...</div>';
+  try {
+    const [w, s, c] = await Promise.all(['workers', 'sites', 'costData'].map(t => fetch(GAS_URL + '?type=' + t).then(res => res.json())));
+    if (w.status !== 'ok' || s.status !== 'ok' || c.status !== 'ok') throw new Error('サーバーエラー');
+    rates = c.data.rates;
+    // 作業者一覧から消した人でも、単価が残っていれば表示する
+    workers = [...new Set(w.data.map(String).concat(rates.map(r => r.worker)))];
+    sites = [...new Set(s.data.map(String).concat(rates.filter(r => r.site).map(r => r.site)))];
+    if (currentSite && !sites.includes(currentSite)) sites.push(currentSite);
+  } catch(e) {
+    document.getElementById('content').innerHTML = '<div class="empty">データを読み込めませんでした<br><br><a href="#" onclick="loadData();return false;" style="color:#1D9E75;">🔄 もう一度</a></div>';
+    return;
+  }
+  render();
+}
+
+function baseOf(worker) { return rates.find(r => r.worker === worker && !r.site) || null; }
+function siteRateOf(worker, site) { return rates.find(r => r.worker === worker && r.site === site) || null; }
+
+function setTab(t) { tab = t; render(); }
+function setSite(s) { currentSite = s; render(); }
+
+function render() {
+  let html = `<div class="tab-row">
+      <div class="tab ${tab === 'base' ? 'active' : ''}" onclick="setTab('base')">基本単価</div>
+      <div class="tab ${tab === 'site' ? 'active' : ''}" onclick="setTab('site')">現場ごとの単価</div>
+    </div>`;
+  if (tab === 'base') {
+    html += `<div class="hint">作業者さんに払う1日あたりの単価です（請求書の単価とは別）。<br>外税 … 単価に消費税10%を足して計算　内税 … 単価そのまま</div><div class="card">`;
+    if (workers.length === 0) html += `<div class="empty">作業者が登録されていません</div>`;
+    workers.forEach((w, i) => {
+      const b = baseOf(w);
+      const tax = b ? b.tax : '外税';
+      html += `<div class="w-row">
+        <div class="w-name">${escHtml(w)}</div>
+        <input type="number" inputmode="numeric" class="input rate-in" id="r${i}" data-old="${b && b.rate ? b.rate : ''}" value="${b && b.rate ? b.rate : ''}" placeholder="未設定" oninput="markChanged(this)">
+        <select class="input tax-in" id="t${i}" data-old="${tax}" onchange="markChanged(this)">
+          <option ${tax === '外税' ? 'selected' : ''}>外税</option>
+          <option ${tax === '内税' ? 'selected' : ''}>内税</option>
+        </select></div>`;
+    });
+    html += `</div><button class="btn" id="saveBtn" onclick="saveBase()">保存する</button>`;
+  } else {
+    html += `<div class="hint">この現場だけ単価を変えたい人に、単価と外税／内税を入れてください。<br>単価が空欄の人は基本単価（基本の外税／内税）で計算します。</div>
+      <select class="input full" onchange="setSite(this.value)" style="margin-bottom:12px;">
+        <option value="">現場を選んでください</option>
+        ${sites.map(s => `<option value="${escHtml(s)}" ${s === currentSite ? 'selected' : ''}>${escHtml(s)}</option>`).join('')}
+      </select>`;
+    if (currentSite) {
+      html += `<div class="card">`;
+      workers.forEach((w, i) => {
+        const b = baseOf(w);
+        const own = siteRateOf(w, currentSite);
+        // この現場の単価が無い人は、基本の外税／内税を最初に選んでおく
+        const stax = own ? own.tax : (b ? b.tax : '外税');
+        html += `<div class="w-row">
+          <div class="w-name">${escHtml(w)}<small>基本 ${b && b.rate ? yen(b.rate) : '未設定'}（${b ? b.tax : '外税'}）</small></div>
+          <input type="number" inputmode="numeric" class="input rate-in" id="s${i}" data-old="${own ? own.rate : ''}" value="${own ? own.rate : ''}" placeholder="基本のまま" oninput="markChanged(this)">
+          <select class="input tax-in" id="st${i}" data-old="${stax}" onchange="markChanged(this)">
+            <option ${stax === '外税' ? 'selected' : ''}>外税</option>
+            <option ${stax === '内税' ? 'selected' : ''}>内税</option>
+          </select></div>`;
+      });
+      html += `</div><button class="btn" id="saveBtn" onclick="saveSite()">この現場の単価を保存</button>`;
+    }
+  }
+  document.getElementById('content').innerHTML = html;
+}
+
+function markChanged(el) { el.classList.toggle('changed', el.value !== el.dataset.old); }
+
+// 変わった行だけを順番に保存する
+async function saveRows(list) {
+  if (list.length === 0) { showToast('変更はありません'); return; }
+  const btn = document.getElementById('saveBtn');
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = '保存中...';
+  let failed = 0;
+  for (const item of list) {
+    const res = await gasPost({ action: 'saveCostRate', ...item });
+    if (!res) { failed++; continue; }
+    rates = rates.filter(r => !(r.worker === item.worker && r.site === item.site));
+    if (!(item.site && item.rate === '')) rates.push({ worker: item.worker, site: item.site, rate: Number(item.rate) || 0, tax: item.tax || '外税' });
+  }
+  btn.disabled = false; btn.textContent = label;
+  if (failed) {
+    const full = /権限|permission/i.test(lastGasError);
+    showToast(full ? 'Googleドライブの容量オーバーで保存できません' : `${failed}件を保存できませんでした。もう一度試してください`, true);
+  } else {
+    showToast('単価を保存しました');
+  }
+  render();
+}
+
+function saveBase() {
+  const list = [];
+  workers.forEach((w, i) => {
+    const r = document.getElementById('r' + i), t = document.getElementById('t' + i);
+    if (r.value !== r.dataset.old || t.value !== t.dataset.old) list.push({ worker: w, site: '', rate: r.value.trim(), tax: t.value });
+  });
+  saveRows(list);
+}
+
+function saveSite() {
+  const list = [];
+  workers.forEach((w, i) => {
+    const r = document.getElementById('s' + i), t = document.getElementById('st' + i);
+    const rateChanged = r.value !== r.dataset.old;
+    // 単価が空欄のまま税だけ変えても意味がないので、単価が入っている人だけ税の変更を保存する
+    const taxChanged = t.value !== t.dataset.old && r.value.trim() !== '';
+    if (rateChanged || taxChanged) list.push({ worker: w, site: currentSite, rate: r.value.trim(), tax: t.value });
+  });
+  saveRows(list);
+}
+
+// 請負経費管理の「単価表で変更」から来たときは、その現場を開いておく
+const siteParam = new URLSearchParams(location.search).get('site');
+if (siteParam) { tab = 'site'; currentSite = siteParam; }
+
+if (!isAdmin()) {
+  document.getElementById('content').innerHTML = '<div class="empty">このページは管理者モードの端末でだけ使えます<br><br><a href="./" style="color:#1D9E75;">日報アプリへ戻る</a></div>';
+} else {
+  loadData();
+}
+</script>
+</body>
+</html>

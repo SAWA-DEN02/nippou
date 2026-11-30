@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="請負経費">
+<meta name="theme-color" content="#0a0a1a">
+<title>請負経費管理</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0a0a1a; color: #fff; min-height: 100vh; }
+.container { padding: 8px 16px 40px; max-width: 480px; margin: auto; }
+.back-link { display: inline-block; color: rgba(255,255,255,0.5); font-size: 13px; text-decoration: none; padding: 6px 0; }
+.top-title { text-align: center; padding: 4px 0 12px; }
+.top-title .badge { display: inline-block; border: 1px solid #1D9E75; color: #1D9E75; font-size: 9px; font-weight: 700; padding: 2px 8px; border-radius: 99px; letter-spacing: 0.1em; margin-bottom: 6px; }
+.top-title .title { font-size: 17px; font-weight: 700; text-shadow: 0 0 10px rgba(29,158,117,0.8); }
+.reload-btn { background: rgba(29,158,117,0.15); border: 1px solid rgba(29,158,117,0.4); border-radius: 10px; padding: 8px 16px; cursor: pointer; font-size: 13px; color: #1D9E75; margin: 0 auto 16px; display: block; }
+.section-title { font-size: 13px; font-weight: 600; color: rgba(255,255,255,0.45); letter-spacing: 0.05em; margin: 22px 0 10px; display: flex; justify-content: space-between; align-items: baseline; }
+.section-title a { color: #1D9E75; font-size: 12px; font-weight: 400; text-decoration: none; }
+.card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 14px 16px; margin-bottom: 10px; }
+.site-card { cursor: pointer; }
+.site-card:active { background: rgba(29,158,117,0.12); }
+.site-name { font-size: 15px; font-weight: 600; margin-bottom: 8px; display: flex; justify-content: space-between; gap: 8px; }
+.site-name .arr { color: rgba(255,255,255,0.3); }
+.nums { display: flex; justify-content: space-between; font-size: 12px; color: rgba(255,255,255,0.5); gap: 6px; }
+.nums b { display: block; font-size: 15px; color: #fff; margin-top: 2px; }
+.nums .plus b { color: #4ecca3; }
+.nums .minus b { color: #ef9a9a; }
+.bar { height: 6px; background: rgba(255,255,255,0.08); border-radius: 3px; margin-top: 10px; overflow: hidden; }
+.bar div { height: 100%; background: #1D9E75; border-radius: 3px; }
+.bar div.warn { background: #f0b429; }
+.bar div.over { background: #e53935; }
+.no-contract { font-size: 12px; color: #f0b429; }
+.row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.05); font-size: 14px; gap: 8px; }
+.row:last-child { border-bottom: none; }
+.row .k { color: rgba(255,255,255,0.65); flex: 1; min-width: 0; }
+.row .k small { display: block; font-size: 11px; color: rgba(255,255,255,0.4); margin-top: 2px; }
+.row .v { font-weight: 600; white-space: nowrap; }
+.row.total { border-top: 1px solid rgba(255,255,255,0.2); border-bottom: none; margin-top: 4px; font-size: 15px; }
+.row.total .k { color: #fff; font-weight: 600; }
+.big { text-align: center; padding: 6px 0 2px; }
+.big .label { font-size: 12px; color: rgba(255,255,255,0.45); }
+.big .num { font-size: 30px; font-weight: 700; margin-top: 2px; }
+.big .num.plus { color: #4ecca3; text-shadow: 0 0 10px rgba(29,158,117,0.5); }
+.big .num.minus { color: #ef9a9a; }
+.big .sub { font-size: 12px; color: rgba(255,255,255,0.45); margin-top: 4px; }
+.warn-text { font-size: 12px; color: #f0b429; margin-top: 6px; }
+.label { font-size: 12px; color: rgba(255,255,255,0.5); margin: 10px 0 6px; }
+.input { width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; color: #fff; font-size: 16px; padding: 10px 12px; font-family: inherit; }
+.input:focus { outline: none; border-color: #1D9E75; }
+select.input option { background: #1a1a2e; }
+.flex { display: flex; gap: 8px; }
+.flex .input { flex: 1; min-width: 0; }
+.btn { width: 100%; margin-top: 12px; padding: 12px; border-radius: 12px; border: none; background: #1D9E75; color: #fff; font-size: 15px; font-weight: 700; cursor: pointer; }
+.btn:disabled { opacity: 0.5; }
+.del-btn { background: none; border: 1px solid rgba(239,154,154,0.3); border-radius: 8px; color: #ef9a9a; font-size: 12px; cursor: pointer; padding: 4px 8px; flex-shrink: 0; }
+.empty { text-align: center; padding: 30px 0; font-size: 14px; color: rgba(255,255,255,0.35); }
+.hint { font-size: 12px; color: rgba(255,255,255,0.4); line-height: 1.6; }
+.tab-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.tab { flex: 1; padding: 8px; border-radius: 10px; cursor: pointer; font-size: 13px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.05); color: rgba(255,255,255,0.5); text-align: center; }
+.tab.active { background: rgba(29,158,117,0.2); border-color: #1D9E75; color: #1D9E75; }
+#toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 12px 22px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 999; max-width: 86vw; text-align: center; line-height: 1.5; color: #fff; background: #1D9E75; }
+#toast.red { background: #e53935; }
+</style>
+</head>
+<body>
+<div class="container">
+  <a class="back-link" href="./" id="backLink">‹ 日報アプリへ</a>
+  <div class="top-title">
+    <div class="badge">⚡ ELECTRICAL WORK</div>
+    <div class="title">💰 請負経費管理</div>
+  </div>
+  <div id="content"><div class="empty">読み込み中...</div></div>
+</div>
+<div id="toast"></div>
+
+<script>
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbyFkpTdMK815NKHOgawnBzSs6CYLKudXZMunQsD2aBZG0d6FsdDZWmWIwhuii7S-AEy/exec';
+const TAX_RATE = 0.1;
+
+let reports = [], sites = [], costData = { rates: [], contracts: [], expenses: [] };
+let currentSite = null;   // 詳細を開いている現場（null なら一覧）
+let listFilter = 'contract';
+let shownSites = [];
+
+function escHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function yen(n) { return '¥' + Math.round(n).toLocaleString(); }
+function showToast(msg, red) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = red ? 'red' : ''; t.style.opacity = '1';
+  setTimeout(() => { t.style.opacity = '0'; }, 2500);
+}
+function isAdmin() {
+  try { return localStorage.getItem('nippou_admin') === 'yes'; } catch(e) { return false; }
+}
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function normDate(v) { return String(v || '').substring(0, 10).replace(/\//g, '-'); }
+// 外税なら消費税を足して、比べる金額（税込）にそろえる
+function withTax(amount, tax) { return tax === '内税' ? amount : Math.floor(amount * (1 + TAX_RATE)); }
+
+let lastGasError = '';
+async function gasPost(data) {
+  lastGasError = '';
+  try {
+    const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data) });
+    const result = await res.json();
+    if (!result || result.status !== 'ok') { lastGasError = (result && result.message) || ''; return false; }
+    return result;
+  } catch(e) { return null; }
+}
+function failText(fallback) {
+  if (/権限|permission/i.test(lastGasError)) return 'Googleドライブの容量オーバーで保存できません。容量を空けてから試してください';
+  return fallback;
+}
+
+async function loadData() {
+  document.getElementById('content').innerHTML = '<div class="empty">読み込み中...</div>';
+  try {
+    const [r, s, c] = await Promise.all(['reports', 'sites', 'costData'].map(t => fetch(GAS_URL + '?type=' + t).then(res => res.json())));
+    if (r.status !== 'ok' || s.status !== 'ok' || c.status !== 'ok') throw new Error((c.message || r.message || s.message) || 'サーバーエラー');
+    reports = r.data; sites = s.data.map(String); costData = c.data;
+  } catch(e) {
+    document.getElementById('content').innerHTML = '<div class="empty">データを読み込めませんでした<br><br><button class="reload-btn" onclick="loadData()">🔄 もう一度</button></div>';
+    return;
+  }
+  render();
+}
+
+/* ---------- 計算 ---------- */
+
+// 作業者のその現場での単価と税の設定（現場ごとの単価があればそちらを優先）
+function rateOf(worker, site) {
+  const base = costData.rates.find(r => r.worker === worker && !r.site);
+  const own = costData.rates.find(r => r.worker === worker && r.site === site);
+  return {
+    rate: own ? own.rate : (base ? base.rate : 0),
+    tax: own ? own.tax : (base ? base.tax : '外税'),
+    isSiteRate: !!own
+  };
+}
+
+function calcSite(site) {
+  const rows = reports.filter(r => String(r.site || '') === site);
+  const days = {};
+  let parking = 0, highway = 0;
+  const dates = [];
+  rows.forEach(r => {
+    // 請求書と同じく、日報1件につき作業者1人を1日（1人工）として数える
+    String(r.workers || '').split('、').map(w => w.trim()).filter(Boolean).forEach(w => { days[w] = (days[w] || 0) + 1; });
+    parking += Number(r.parking) || 0;
+    highway += Number(r.highway) || 0;
+    const d = normDate(r.date);
+    if (d) dates.push(d);
+  });
+  dates.sort();
+  const labor = Object.entries(days).map(([worker, n]) => {
+    const rt = rateOf(worker, site);
+    const base = rt.rate * n;
+    return { worker, days: n, rate: rt.rate, tax: rt.tax, isSiteRate: rt.isSiteRate, amount: withTax(base, rt.tax) };
+  }).sort((a, b) => b.days - a.days);
+  const laborTotal = labor.reduce((s, l) => s + l.amount, 0);
+  const expenses = costData.expenses.filter(e => e.site === site).sort((a, b) => normDate(b.date).localeCompare(normDate(a.date)));
+  const expenseTotal = expenses.reduce((s, e) => s + e.amount, 0);
+  const contract = costData.contracts.find(c => c.site === site) || null;
+  const contractTotal = contract ? withTax(contract.amount, contract.tax) : 0;
+  const costTotal = laborTotal + parking + highway + expenseTotal;
+  return {
+    site, contract, contractTotal, labor, laborTotal, parking, highway, expenses, expenseTotal, costTotal,
+    remain: contractTotal - costTotal,
+    from: dates[0] || '', to: dates[dates.length - 1] || '',
+    reportCount: rows.length,
+    missingRate: labor.filter(l => !l.rate).map(l => l.worker)
+  };
+}
+
+/* ---------- 一覧 ---------- */
+
+function setFilter(f) { listFilter = f; render(); }
+
+function renderList() {
+  // 現場一覧・日報・請負金額・経費のどこかに出てくる現場をすべて集める
+  const names = new Set(sites);
+  reports.forEach(r => r.site && names.add(String(r.site)));
+  costData.contracts.forEach(c => names.add(c.site));
+  costData.expenses.forEach(e => names.add(e.site));
+  let list = [...names].map(calcSite);
+  if (listFilter === 'contract') list = list.filter(s => s.contract);
+  // 請負金額が入っている現場 → 最近日報がある現場 の順
+  list.sort((a, b) => (!!b.contract - !!a.contract) || b.to.localeCompare(a.to) || a.site.localeCompare(b.site, 'ja'));
+
+  let html = `
+    <button class="reload-btn" onclick="loadData()">🔄 最新データを取得</button>
+    <div class="tab-row">
+      <div class="tab ${listFilter === 'contract' ? 'active' : ''}" onclick="setFilter('contract')">請負金額あり</div>
+      <div class="tab ${listFilter === 'all' ? 'active' : ''}" onclick="setFilter('all')">すべての現場</div>
+    </div>`;
+  if (list.length === 0) {
+    html += `<div class="empty">${listFilter === 'contract' ? '請負金額が入っている現場はまだありません<br>「すべての現場」から現場を選んで登録してね' : '現場がありません'}</div>`;
+  }
+  // onclick には現場名を直接書かず、番号で渡す（現場名に記号が入っても壊れないように）
+  shownSites = list.map(s => s.site);
+  list.forEach((s, i) => {
+    html += `<div class="card site-card" onclick="openSite(shownSites[${i}])">
+      <div class="site-name"><span>${escHtml(s.site)}</span><span class="arr">›</span></div>`;
+    if (s.contract) {
+      const pct = s.contractTotal > 0 ? s.costTotal / s.contractTotal * 100 : 0;
+      html += `<div class="nums">
+          <div>請負金額<b>${yen(s.contractTotal)}</b></div>
+          <div>経費<b>${yen(s.costTotal)}</b></div>
+          <div class="${s.remain >= 0 ? 'plus' : 'minus'}">残り<b>${yen(s.remain)}</b></div>
+        </div>
+        <div class="bar"><div class="${pct > 100 ? 'over' : pct > 80 ? 'warn' : ''}" style="width:${Math.min(pct, 100)}%"></div></div>`;
+    } else {
+      html += `<div class="nums"><div>経費<b>${yen(s.costTotal)}</b></div><div>日報<b>${s.reportCount}件</b></div></div>
+        <div class="no-contract">請負金額が未登録です</div>`;
+    }
+    html += `</div>`;
+  });
+  document.getElementById('content').innerHTML = html;
+}
+
+/* ---------- 現場の詳細 ---------- */
+
+function openSite(site) {
+  currentSite = site;
+  history.pushState({ site }, '');
+  render();
+  window.scrollTo(0, 0);
+}
+function closeSite() {
+  if (history.state && history.state.site) history.back();
+  else { currentSite = null; render(); }
+}
+window.addEventListener('popstate', () => { currentSite = (history.state && history.state.site) || null; render(); });
+
+function renderDetail() {
+  const s = calcSite(currentSite);
+  const c = s.contract || { amount: '', tax: '外税', memo: '' };
+  const pct = s.contractTotal > 0 ? Math.round(s.costTotal / s.contractTotal * 100) : 0;
+  const siteParam = encodeURIComponent(s.site);
+  let html = `
+    <a class="back-link" href="#" onclick="closeSite();return false;">‹ 現場の一覧へ</a>
+    <div class="card">
+      <div class="site-name"><span>${escHtml(s.site)}</span></div>
+      <div class="hint">${s.from ? `日報 ${s.reportCount}件（${s.from.replace(/-/g, '/')} 〜 ${s.to.replace(/-/g, '/')}）` : 'まだ日報がありません'}</div>
+      ${s.contract ? `
+      <div class="big">
+        <div class="label">残り（請負金額 − 経費）</div>
+        <div class="num ${s.remain >= 0 ? 'plus' : 'minus'}">${yen(s.remain)}</div>
+        <div class="sub">経費は請負金額の ${pct}%</div>
+      </div>
+      <div class="bar"><div class="${pct > 100 ? 'over' : pct > 80 ? 'warn' : ''}" style="width:${Math.min(pct, 100)}%"></div></div>` : ''}
+    </div>
+
+    <div class="section-title">請負金額</div>
+    <div class="card">
+      <div class="flex">
+        <input type="number" inputmode="numeric" class="input" id="ctAmount" placeholder="例：1500000" value="${escHtml(c.amount)}">
+        <select class="input" id="ctTax" style="flex:0 0 96px;">
+          <option value="外税" ${c.tax !== '内税' ? 'selected' : ''}>外税</option>
+          <option value="内税" ${c.tax === '内税' ? 'selected' : ''}>内税</option>
+        </select>
+      </div>
+      <div class="label">メモ（任意）</div>
+      <input type="text" class="input" id="ctMemo" placeholder="例：元請 ○○建設" value="${escHtml(c.memo)}">
+      <button class="btn" id="ctSave" onclick="saveContract()">請負金額を保存</button>
+      ${s.contract && s.contract.tax !== '内税' ? `<div class="hint" style="margin-top:8px;">税込 ${yen(s.contractTotal)}（外税 ${yen(s.contract.amount)} ＋ 消費税10%）</div>` : ''}
+    </div>
+
+    <div class="section-title">経費の内訳<span class="hint">金額はすべて税込</span></div>
+    <div class="card">
+      <div class="row"><div class="k">人工（人件費）</div><div class="v">${yen(s.laborTotal)}</div></div>
+      <div class="row"><div class="k">駐車場代<small>日報から</small></div><div class="v">${yen(s.parking)}</div></div>
+      <div class="row"><div class="k">高速代<small>日報から</small></div><div class="v">${yen(s.highway)}</div></div>
+      <div class="row"><div class="k">材料費など</div><div class="v">${yen(s.expenseTotal)}</div></div>
+      <div class="row total"><div class="k">経費の合計</div><div class="v">${yen(s.costTotal)}</div></div>
+      ${s.contract ? `<div class="row"><div class="k">請負金額（税込）</div><div class="v">${yen(s.contractTotal)}</div></div>` : ''}
+    </div>
+
+    <div class="section-title">人工（人件費）<a href="rates.html?site=${siteParam}">単価表で変更 ›</a></div>
+    <div class="card">`;
+  if (s.labor.length === 0) html += `<div class="empty" style="padding:12px 0;">日報がありません</div>`;
+  s.labor.forEach(l => {
+    html += `<div class="row">
+      <div class="k">${escHtml(l.worker)}<small>${l.days}日 × ${l.rate ? yen(l.rate) : '単価なし'}（${l.tax}${l.isSiteRate ? '・この現場の単価' : ''}）</small></div>
+      <div class="v">${yen(l.amount)}</div></div>`;
+  });
+  if (s.missingRate.length) html += `<div class="warn-text">⚠️ ${escHtml(s.missingRate.join('、'))} さんの単価が未設定です（0円で計算しています）</div>`;
+  html += `</div>
+
+    <div class="section-title">材料費など</div>
+    <div class="card">
+      <div class="flex">
+        <input type="date" class="input" id="exDate" value="${todayStr()}" style="flex:0 0 150px;">
+        <input type="number" inputmode="numeric" class="input" id="exAmount" placeholder="金額（税込）">
+      </div>
+      <input type="text" class="input" id="exItem" placeholder="内容（例：VVFケーブル、ブレーカー）" style="margin-top:8px;">
+      <button class="btn" id="exSave" onclick="addExpense()">＋ 経費を追加</button>
+      <div style="margin-top:10px;">`;
+  if (s.expenses.length === 0) html += `<div class="hint" style="text-align:center;padding:8px 0;">まだありません</div>`;
+  s.expenses.forEach(e => {
+    html += `<div class="row">
+      <div class="k">${escHtml(e.item || '（内容なし）')}<small>${escHtml(normDate(e.date).replace(/-/g, '/'))}</small></div>
+      <div class="v">${yen(e.amount)}</div>
+      <button class="del-btn" onclick="deleteExpense('${escHtml(e.id)}')">削除</button></div>`;
+  });
+  html += `</div></div>`;
+  document.getElementById('content').innerHTML = html;
+}
+
+async function saveContract() {
+  const amount = document.getElementById('ctAmount').value.trim();
+  if (amount === '' || Number(amount) < 0) { showToast('請負金額を入れてください', true); return; }
+  const btn = document.getElementById('ctSave');
+  btn.disabled = true; btn.textContent = '保存中...';
+  const data = { site: currentSite, amount: Number(amount), tax: document.getElementById('ctTax').value, memo: document.getElementById('ctMemo').value.trim() };
+  const res = await gasPost({ action: 'saveContract', ...data });
+  if (res) {
+    costData.contracts = costData.contracts.filter(c => c.site !== currentSite).concat([data]);
+    showToast('請負金額を保存しました');
+    render();
+  } else {
+    btn.disabled = false; btn.textContent = '請負金額を保存';
+    showToast(res === null ? failText('通信できませんでした。電波の良いところでもう一度試してください') : failText('保存できませんでした'), true);
+  }
+}
+
+async function addExpense() {
+  const date = document.getElementById('exDate').value;
+  const item = document.getElementById('exItem').value.trim();
+  const amount = document.getElementById('exAmount').value.trim();
+  if (!amount || Number(amount) <= 0) { showToast('金額を入れてください', true); return; }
+  if (!item) { showToast('内容を入れてください', true); return; }
+  const btn = document.getElementById('exSave');
+  btn.disabled = true; btn.textContent = '保存中...';
+  const res = await gasPost({ action: 'addExpense', site: currentSite, date, item, amount: Number(amount) });
+  if (res) {
+    costData.expenses.push({ id: res.id, site: currentSite, date, item, amount: Number(amount) });
+    showToast('経費を追加しました');
+    render();
+  } else {
+    // 通信が途中で切れた場合はシートに入っていることもあるので、読み直して確かめてもらう
+    btn.disabled = false; btn.textContent = '＋ 経費を追加';
+    showToast(res === null ? '通信できませんでした。「最新データを取得」で入っていないか確かめてから、もう一度試してください' : failText('保存できませんでした'), true);
+  }
+}
+
+async function deleteExpense(id) {
+  const e = costData.expenses.find(x => x.id === id);
+  if (!e || !confirm(`「${e.item}」${yen(e.amount)} を削除しますか？`)) return;
+  const res = await gasPost({ action: 'deleteExpense', id });
+  if (res || lastGasError === 'not found') {
+    costData.expenses = costData.expenses.filter(x => x.id !== id);
+    showToast('削除しました');
+    render();
+  } else {
+    showToast(res === null ? '通信できませんでした' : failText('削除できませんでした'), true);
+  }
+}
+
+function render() {
+  if (currentSite) renderDetail(); else renderList();
+}
+
+if (!isAdmin()) {
+  document.getElementById('content').innerHTML = '<div class="empty">このページは管理者モードの端末でだけ使えます<br><br><a href="./" style="color:#1D9E75;">日報アプリへ戻る</a></div>';
+} else {
+  loadData();
+}
+</script>
+</body>
+</html>

@@ -13,6 +13,10 @@
  *   reports   … A:日付 B:現場名 C:作業者 D:作業時間 E:作業内容
  *                F:駐車場代 G:高速代 H:備考 I:ID J:カレンダーID K:お弁当
  *   schedules … A:ID B:日付 C:現場名 D:作業者 E:メモ
+ *   costRates … A:作業者 B:現場名（空なら基本単価） C:単価（1日） D:税（外税/内税）
+ *   contracts … A:現場名 B:請負金額 C:税（外税/内税） D:メモ
+ *   expenses  … A:ID B:現場名 C:日付 D:内容 E:金額
+ *   ※ costRates は請負経費管理用（作業者さんに払う単価）。請求書用の rates とは別。
  *
  * I列（ID）と J列（カレンダーID）は後から追加した列です。
  * 既存の日報には ID が無いので、reports を読み込んだときに自動で採番します（初回だけ）。
@@ -44,6 +48,10 @@ function doPost(e) {
     else if (action === 'addSchedule') return addSchedule(data);
     else if (action === 'addSchedules') return addSchedules(data.list);
     else if (action === 'deleteSchedule') return deleteSchedule(data.id);
+    else if (action === 'saveCostRate') return saveCostRate(data);
+    else if (action === 'saveContract') return saveContract(data);
+    else if (action === 'addExpense') return addExpense(data);
+    else if (action === 'deleteExpense') return deleteExpense(data.id);
     else return respond({ status: 'error', message: 'unknown action' });
   } catch(err) {
     return respond({ status: 'error', message: err.toString() });
@@ -114,6 +122,8 @@ function doGet(e) {
       }
       if (!found) sheet.appendRow([worker, rate]);
       return respond({ status: 'ok' });
+    } else if (type === 'costData') {
+      return respond({ status: 'ok', data: getCostData(ss) });
     } else if (type === 'deleteReport') {
       return deleteReport(ss, e.parameter.id, e.parameter.date, e.parameter.site);
     } else {
@@ -352,6 +362,114 @@ function ensureScheduleSheet(sheet) {
 function joinWorkers(workers) {
   if (Array.isArray(workers)) return workers.join('、');
   return String(workers || '');
+}
+
+/* ---------- 請負経費管理 ---------- */
+
+const COST_RATE_HEADER = ['作業者', '現場名', '単価', '税'];
+const CONTRACT_HEADER = ['現場名', '請負金額', '税', 'メモ'];
+const EXPENSE_HEADER = ['ID', '現場名', '日付', '内容', '金額'];
+
+function getHeaderedSheet(ss, name, header) {
+  const sheet = getOrCreateSheet(ss, name);
+  if (sheet.getLastRow() === 0) sheet.appendRow(header);
+  return sheet;
+}
+
+function normTax(v) {
+  return v === '内税' ? '内税' : '外税';
+}
+
+// 単価・請負金額・材料費をまとめて返す（ページを開いたときの通信を1回で済ませる）
+function getCostData(ss) {
+  const rateRows = getHeaderedSheet(ss, 'costRates', COST_RATE_HEADER).getDataRange().getValues().slice(1);
+  const contractRows = getHeaderedSheet(ss, 'contracts', CONTRACT_HEADER).getDataRange().getValues().slice(1);
+  const expenseRows = getHeaderedSheet(ss, 'expenses', EXPENSE_HEADER).getDataRange().getValues().slice(1);
+  return {
+    rates: rateRows.filter(r => r[0] !== '').map(r => ({
+      worker: String(r[0]), site: String(r[1] || ''), rate: Number(r[2]) || 0, tax: normTax(r[3])
+    })),
+    contracts: contractRows.filter(r => r[0] !== '').map(r => ({
+      site: String(r[0]), amount: Number(r[1]) || 0, tax: normTax(r[2]), memo: String(r[3] || '')
+    })),
+    expenses: expenseRows.filter(r => r[0] !== '').map(r => ({
+      id: String(r[0]), site: String(r[1]), date: toDateStr(r[2]), item: String(r[3] || ''), amount: Number(r[4]) || 0
+    }))
+  };
+}
+
+// 単価を保存する。site が空なら基本単価、site があればその現場だけの単価（どちらも外税/内税を持つ）。現場の単価を空で保存すると行を消して基本単価に戻す。
+function saveCostRate(data) {
+  const worker = String(data.worker || '');
+  const site = String(data.site || '');
+  if (!worker) return respond({ status: 'error', message: 'worker required' });
+  const empty = data.rate === '' || data.rate === null || data.rate === undefined;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'costRates', COST_RATE_HEADER);
+    const rows = sheet.getDataRange().getValues();
+    let rowNum = 0;
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === worker && String(rows[i][1] || '') === site) { rowNum = i + 1; break; }
+    }
+    if (empty && site) {
+      if (rowNum) sheet.deleteRow(rowNum);
+      return respond({ status: 'ok' });
+    }
+    const values = [[worker, site, empty ? '' : Number(data.rate) || 0, normTax(data.tax)]];
+    if (rowNum) sheet.getRange(rowNum, 1, 1, 4).setValues(values);
+    else sheet.appendRow(values[0]);
+    return respond({ status: 'ok' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 現場の請負金額を保存する（無ければ追加、あれば上書き）
+function saveContract(data) {
+  const site = String(data.site || '');
+  if (!site) return respond({ status: 'error', message: 'site required' });
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'contracts', CONTRACT_HEADER);
+    const rows = sheet.getDataRange().getValues();
+    const values = [site, Number(data.amount) || 0, normTax(data.tax), String(data.memo || '')];
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][0]) === site) {
+        sheet.getRange(i + 1, 1, 1, 4).setValues([values]);
+        return respond({ status: 'ok' });
+      }
+    }
+    sheet.appendRow(values);
+    return respond({ status: 'ok' });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// 材料費などの経費を1件追加する
+function addExpense(data) {
+  if (!data.site) return respond({ status: 'error', message: 'site required' });
+  const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'expenses', EXPENSE_HEADER);
+  const id = Utilities.getUuid();
+  // 日付は文字列のまま入れる（シートが勝手に日付型にしても toDateStr で戻せる）
+  sheet.appendRow([id, String(data.site), String(data.date || ''), String(data.item || ''), Number(data.amount) || 0]);
+  return respond({ status: 'ok', id: id });
+}
+
+function deleteExpense(id) {
+  if (!id) return respond({ status: 'error', message: 'id required' });
+  const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'expenses', EXPENSE_HEADER);
+  const rows = sheet.getDataRange().getValues();
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][0]) === String(id)) {
+      sheet.deleteRow(i + 1);
+      return respond({ status: 'ok' });
+    }
+  }
+  return respond({ status: 'error', message: 'not found' });
 }
 
 /* ---------- 共通 ---------- */
