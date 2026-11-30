@@ -55,6 +55,20 @@ select.input option { background: #1a1a2e; }
 textarea.input { min-height: 64px; resize: vertical; }
 .flex { display: flex; gap: 8px; }
 .flex > * { flex: 1; min-width: 0; }
+.label { display: flex; justify-content: space-between; align-items: center; }
+.add-word { background: none; border: none; color: #1D9E75; font-size: 12px; cursor: pointer; padding: 0 2px; font-family: inherit; }
+.chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 0 2px; -webkit-overflow-scrolling: touch; }
+.chips:empty { display: none; }
+.chip { flex-shrink: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.15); color: rgba(255,255,255,0.85); border-radius: 99px; padding: 6px 12px; font-size: 13px; cursor: pointer; font-family: inherit; }
+.chip:active { background: rgba(29,158,117,0.3); }
+.chip.set { border-color: rgba(29,158,117,0.6); color: #7fe3c0; }
+.managing .chip.del { border-color: rgba(239,154,154,0.6); color: #ef9a9a; }
+.managing .chip.del::after { content: ' ×'; }
+.tpl-box { background: rgba(29,158,117,0.08); border: 1px solid rgba(29,158,117,0.3); border-radius: 12px; padding: 10px 12px; margin-top: 8px; }
+.tpl-head { font-size: 12px; color: rgba(255,255,255,0.55); }
+.tpl-actions { display: flex; gap: 8px; margin-top: 8px; }
+.mini-btn { background: none; border: 1px solid rgba(29,158,117,0.5); color: #1D9E75; border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer; font-family: inherit; }
+.mini-btn.on { border-color: #ef9a9a; color: #ef9a9a; }
 #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 12px 22px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 999; max-width: 86vw; text-align: center; line-height: 1.5; color: #fff; background: #1D9E75; }
 #toast.red { background: #e53935; }
 </style>
@@ -118,27 +132,33 @@ textarea.input { min-height: 64px; resize: vertical; }
 <div class="modal-bg" id="formBg" onclick="if (event.target === this) closeForm()">
   <div class="modal">
     <div class="modal-head"><b>黒板の内容</b><button class="modal-close" onclick="closeForm()">×</button></div>
+    <div class="tpl-box">
+      <div class="tpl-head"><span>📋 テンプレート（押すと工種・場所・施工者・立会者・備考が入る）</span></div>
+      <div class="chips" id="chips-set"></div>
+      <div class="tpl-actions">
+        <button class="mini-btn" onclick="addSet()">＋ 今の内容を保存</button>
+        <button class="mini-btn" id="manageBtn" onclick="toggleManage()">🗑 整理する</button>
+      </div>
+    </div>
     <div class="label">工事名（現場名）</div>
     <select class="input" id="fSite" onchange="onSiteSelect()"></select>
     <input type="text" class="input" id="fSiteText" placeholder="工事名を入力" style="margin-top:8px;display:none;">
-    <div class="flex">
-      <div><div class="label">日付</div><input type="date" class="input" id="fDate"></div>
-      <div><div class="label">工種</div><input type="text" class="input" id="fKind" list="kindList" placeholder="例：幹線工事"></div>
-    </div>
-    <datalist id="kindList">
-      <option>施工前</option><option>施工中</option><option>施工後</option>
-      <option>幹線工事</option><option>配管工事</option><option>配線工事</option><option>盤設置</option>
-      <option>照明器具取付</option><option>コンセント・スイッチ</option><option>弱電工事</option>
-      <option>接地工事</option><option>絶縁抵抗測定</option><option>接地抵抗測定</option><option>試運転</option>
-    </datalist>
-    <div class="label">場所（位置）</div>
+    <div class="label">日付</div>
+    <input type="date" class="input" id="fDate">
+    <div class="label">工種<button class="add-word" onclick="addWord('kind')">＋ 候補に登録</button></div>
+    <input type="text" class="input" id="fKind" placeholder="例：幹線工事">
+    <div class="chips" id="chips-kind"></div>
+    <div class="label">場所（位置）<button class="add-word" onclick="addWord('place')">＋ 候補に登録</button></div>
     <input type="text" class="input" id="fPlace" placeholder="例：2F 廊下">
-    <div class="flex">
-      <div><div class="label">施工者</div><input type="text" class="input" id="fBuilder"></div>
-      <div><div class="label">立会者</div><input type="text" class="input" id="fWitness" placeholder="空欄なら出しません"></div>
-    </div>
-    <div class="label">備考</div>
+    <div class="chips" id="chips-place"></div>
+    <div class="label">施工者</div>
+    <input type="text" class="input" id="fBuilder">
+    <div class="label">立会者<button class="add-word" onclick="addWord('witness')">＋ 候補に登録</button></div>
+    <input type="text" class="input" id="fWitness" placeholder="空欄なら出しません">
+    <div class="chips" id="chips-witness"></div>
+    <div class="label">備考<button class="add-word" onclick="addWord('note')">＋ 候補に登録</button></div>
     <textarea class="input" id="fNote" placeholder="例：絶縁抵抗 100MΩ以上（空欄なら出しません）"></textarea>
+    <div class="chips" id="chips-note"></div>
     <button class="btn" onclick="applyForm()">この内容にする</button>
   </div>
 </div>
@@ -202,7 +222,11 @@ function openForm() {
   document.getElementById('fBuilder').value = board.builder;
   document.getElementById('fWitness').value = board.witness;
   document.getElementById('fNote').value = board.note;
+  managing = false;
+  renderTemplates();
   document.getElementById('formBg').classList.add('show');
+  // ほかの人が増やしたテンプレートも出るように、開くたびに読み直す
+  loadTemplates();
 }
 function onSiteSelect() {
   const v = document.getElementById('fSite').value;
@@ -221,6 +245,144 @@ function applyForm() {
   persist();
   closeForm();
   redrawAll();
+}
+
+/* ---------- テンプレート（スプレッドシートでみんなと共有） ---------- */
+
+// はじめから入れておく工種の候補（消せない）
+const DEFAULT_KINDS = ['施工前', '施工中', '施工後', '幹線工事', '配管工事', '配線工事', '盤設置', '照明器具取付',
+  'コンセント・スイッチ', '弱電工事', '接地工事', '絶縁抵抗測定', '接地抵抗測定', '試運転'];
+const FIELD_INPUT = { kind: 'fKind', place: 'fPlace', note: 'fNote', witness: 'fWitness' };
+const FIELD_LABEL = { kind: '工種', place: '場所', note: '備考', witness: '立会者' };
+
+let templates = [];
+try { templates = JSON.parse(localStorage.getItem('board_templates') || '[]'); } catch(e) {}
+let managing = false;
+let shownChips = [];   // onclick から番号で引くための一覧
+
+function cacheTemplates() {
+  try { localStorage.setItem('board_templates', JSON.stringify(templates)); } catch(e) {}
+}
+function loadTemplates() {
+  fetch(GAS_URL + '?type=boardTemplates').then(r => r.json()).then(d => {
+    if (d.status !== 'ok') return;
+    templates = d.data;
+    cacheTemplates();
+    if (document.getElementById('formBg').classList.contains('show')) renderTemplates();
+  }).catch(() => {});
+}
+loadTemplates();
+
+let lastGasError = '';
+async function gasPost(data) {
+  lastGasError = '';
+  try {
+    const res = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(data) });
+    const result = await res.json();
+    if (!result || result.status !== 'ok') { lastGasError = (result && result.message) || ''; return false; }
+    return result;
+  } catch(e) { return null; }
+}
+function failText(res) {
+  if (res === null) return '通信できませんでした。電波の良いところでもう一度試してください';
+  if (/権限|permission/i.test(lastGasError)) return 'Googleドライブの容量オーバーで保存できません';
+  return '保存できませんでした';
+}
+
+function escHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function renderTemplates() {
+  shownChips = [];
+  const chip = (item, cls, label) => {
+    shownChips.push(item);
+    return `<button class="chip ${cls}" onclick="onChip(${shownChips.length - 1})">${escHtml(label)}</button>`;
+  };
+  document.getElementById('chips-set').innerHTML = templates.filter(t => t.type === 'set')
+    .map(t => chip(t, 'set del', t.name)).join('') || '';
+  Object.keys(FIELD_INPUT).forEach(field => {
+    const shared = templates.filter(t => t.type === field);
+    let html = shared.map(t => chip(t, 'del', t.name)).join('');
+    if (field === 'kind') {
+      const names = new Set(shared.map(t => t.name));
+      html += DEFAULT_KINDS.filter(k => !names.has(k)).map(k => chip({ type: 'kind', name: k, builtin: true }, '', k)).join('');
+    }
+    document.getElementById('chips-' + field).innerHTML = html;
+  });
+  document.querySelector('#formBg .modal').classList.toggle('managing', managing);
+  const btn = document.getElementById('manageBtn');
+  btn.classList.toggle('on', managing);
+  btn.textContent = managing ? '✓ 整理おわり' : '🗑 整理する';
+}
+
+function toggleManage() {
+  managing = !managing;
+  if (managing) showToast('赤い × の付いたものを押すと消せます');
+  renderTemplates();
+}
+
+function onChip(i) {
+  const t = shownChips[i];
+  if (!t) return;
+  if (managing && !t.builtin) { deleteTemplate(t); return; }
+  if (t.type === 'set') {
+    let v = {};
+    try { v = JSON.parse(t.value || '{}'); } catch(e) {}
+    ['kind', 'place', 'note', 'witness'].forEach(f => { document.getElementById(FIELD_INPUT[f]).value = v[f] || ''; });
+    if (v.builder) document.getElementById('fBuilder').value = v.builder;
+    showToast(`「${t.name}」を入れました`);
+  } else {
+    document.getElementById(FIELD_INPUT[t.type]).value = t.name;
+  }
+}
+
+async function addWord(field) {
+  const text = document.getElementById(FIELD_INPUT[field]).value.trim();
+  if (!text) { showToast(`${FIELD_LABEL[field]}に登録したい言葉を入れてから押してください`, true); return; }
+  if (templates.some(t => t.type === field && t.name === text) || (field === 'kind' && DEFAULT_KINDS.includes(text))) {
+    showToast('もう候補にあります'); return;
+  }
+  const res = await gasPost({ action: 'addBoardTemplate', type: field, name: text });
+  if (!res) { showToast(failText(res), true); return; }
+  templates.push({ id: res.id, type: field, name: text, value: '' });
+  cacheTemplates();
+  renderTemplates();
+  showToast(`${FIELD_LABEL[field]}の候補に「${text}」を登録しました`);
+}
+
+async function addSet() {
+  const value = {
+    kind: document.getElementById('fKind').value.trim(),
+    place: document.getElementById('fPlace').value.trim(),
+    builder: document.getElementById('fBuilder').value.trim(),
+    witness: document.getElementById('fWitness').value.trim(),
+    note: document.getElementById('fNote').value.trim()
+  };
+  if (!value.kind && !value.place && !value.note && !value.witness) {
+    showToast('工種・場所・立会者・備考のどれかを入れてから保存してください', true); return;
+  }
+  const name = (prompt('テンプレートの名前を入れてください', value.kind || value.place || '') || '').trim();
+  if (!name) return;
+  if (templates.some(t => t.type === 'set' && t.name === name) && !confirm(`「${name}」はもうあります。今の内容で上書きしますか？`)) return;
+  const res = await gasPost({ action: 'addBoardTemplate', type: 'set', name, value: JSON.stringify(value) });
+  if (!res) { showToast(failText(res), true); return; }
+  templates = templates.filter(t => !(t.type === 'set' && t.name === name));
+  templates.push({ id: res.id, type: 'set', name, value: JSON.stringify(value) });
+  cacheTemplates();
+  renderTemplates();
+  showToast(`テンプレート「${name}」を保存しました`);
+}
+
+async function deleteTemplate(t) {
+  const what = t.type === 'set' ? 'テンプレート' : `${FIELD_LABEL[t.type]}の候補`;
+  if (!confirm(`${what}「${t.name}」を消しますか？\n（みんなのスマホからも消えます）`)) return;
+  const res = await gasPost({ action: 'deleteBoardTemplate', id: t.id });
+  if (!res && lastGasError !== 'not found') { showToast(failText(res).replace('保存', '削除'), true); return; }
+  templates = templates.filter(x => x.id !== t.id);
+  cacheTemplates();
+  renderTemplates();
+  showToast('消しました');
 }
 
 /* ---------- 黒板を描く ---------- */

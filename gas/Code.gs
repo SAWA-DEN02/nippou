@@ -17,6 +17,7 @@
  *   contracts … A:現場名 B:請負金額 C:税（外税/内税） D:メモ
  *                E:管理番号 F:契約名 G:相手先 H:元（「契約書」なら契約書台帳から送られてきた行）
  *   expenses  … A:ID B:現場名 C:日付 D:内容 E:金額
+ *   boardTemplates … A:ID B:種類（kind/place/note/witness/set） C:名前 D:中身（set のときだけ JSON）
  *   ※ costRates は請負経費管理用（作業者さんに払う単価）。請求書用の rates とは別。
  *
  * I列（ID）と J列（カレンダーID）は後から追加した列です。
@@ -52,6 +53,8 @@ function doPost(e) {
     else if (action === 'saveCostRate') return saveCostRate(data);
     else if (action === 'saveContract') return saveContract(data);
     else if (action === 'syncContracts') return syncContracts(data.list);
+    else if (action === 'addBoardTemplate') return addBoardTemplate(data);
+    else if (action === 'deleteBoardTemplate') return deleteBoardTemplate(data.id);
     else if (action === 'addExpense') return addExpense(data);
     else if (action === 'deleteExpense') return deleteExpense(data.id);
     else return respond({ status: 'error', message: 'unknown action' });
@@ -124,6 +127,12 @@ function doGet(e) {
       }
       if (!found) sheet.appendRow([worker, rate]);
       return respond({ status: 'ok' });
+    } else if (type === 'boardTemplates') {
+      const rows = getHeaderedSheet(ss, 'boardTemplates', BOARD_TEMPLATE_HEADER).getDataRange().getValues().slice(1);
+      const data = rows.filter(r => r[0] !== '').map(r => ({
+        id: String(r[0]), type: String(r[1]), name: String(r[2]), value: String(r[3] || '')
+      }));
+      return respond({ status: 'ok', data: data });
     } else if (type === 'costData') {
       return respond({ status: 'ok', data: getCostData(ss) });
     } else if (type === 'deleteReport') {
@@ -505,6 +514,51 @@ function addExpense(data) {
 function deleteExpense(id) {
   if (!id) return respond({ status: 'error', message: 'id required' });
   const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'expenses', EXPENSE_HEADER);
+  const rows = sheet.getDataRange().getValues();
+  for (let i = rows.length - 1; i >= 1; i--) {
+    if (String(rows[i][0]) === String(id)) {
+      sheet.deleteRow(i + 1);
+      return respond({ status: 'ok' });
+    }
+  }
+  return respond({ status: 'error', message: 'not found' });
+}
+
+/* ---------- 黒板カメラのテンプレート ---------- */
+
+// 種類 … kind（工種）/ place（場所）/ note（備考）/ witness（立会者）は項目ごとの候補（名前が中身）
+//         set は黒板まるごと（D列に中身の JSON）
+const BOARD_TEMPLATE_HEADER = ['ID', '種類', '名前', '中身'];
+const BOARD_TEMPLATE_TYPES = ['kind', 'place', 'note', 'witness', 'set'];
+
+function addBoardTemplate(data) {
+  const type = String(data.type || '');
+  const name = String(data.name || '').trim();
+  if (BOARD_TEMPLATE_TYPES.indexOf(type) < 0 || !name) return respond({ status: 'error', message: 'bad template' });
+  const value = type === 'set' ? String(data.value || '') : '';
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'boardTemplates', BOARD_TEMPLATE_HEADER);
+    const rows = sheet.getDataRange().getValues();
+    // 同じ種類・同じ名前があれば、増やさずに中身だけ新しくする
+    for (let i = 1; i < rows.length; i++) {
+      if (String(rows[i][1]) === type && String(rows[i][2]) === name) {
+        sheet.getRange(i + 1, 4).setValue(value);
+        return respond({ status: 'ok', id: String(rows[i][0]) });
+      }
+    }
+    const id = Utilities.getUuid();
+    sheet.appendRow([id, type, name, value]);
+    return respond({ status: 'ok', id: id });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function deleteBoardTemplate(id) {
+  if (!id) return respond({ status: 'error', message: 'id required' });
+  const sheet = getHeaderedSheet(SpreadsheetApp.openById(SHEET_ID), 'boardTemplates', BOARD_TEMPLATE_HEADER);
   const rows = sheet.getDataRange().getValues();
   for (let i = rows.length - 1; i >= 1; i--) {
     if (String(rows[i][0]) === String(id)) {
