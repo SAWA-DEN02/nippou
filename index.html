@@ -20,6 +20,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 .top-header .badge { display: inline-block; border: 1px solid #1D9E75; color: #1D9E75; font-size: 10px; font-weight: 700; padding: 3px 10px; border-radius: 99px; letter-spacing: 0.1em; margin-bottom: 10px; position: relative; z-index: 1; text-shadow: 0 0 6px #1D9E75; box-shadow: 0 0 8px rgba(29,158,117,0.4); }
 .top-header .title { font-size: 26px; font-weight: 700; color: #fff; margin-bottom: 4px; position: relative; z-index: 1; text-shadow: 0 0 10px rgba(29,158,117,0.8), 0 0 20px rgba(29,158,117,0.4); }
 .top-header .sub { font-size: 12px; color: rgba(255,255,255,0.5); position: relative; z-index: 1; }
+.admin-btn { position: absolute; top: 10px; right: 10px; z-index: 3; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: rgba(255,255,255,0.6); font-size: 11px; padding: 5px 9px; border-radius: 99px; cursor: pointer; }
+.admin-btn:active { opacity: 0.6; }
+.admin-btn.on { border-color: #1D9E75; color: #1D9E75; }
 .top-cards { padding: 20px 16px; display: flex; flex-direction: column; gap: 14px; }
 .top-card { background: #fff; border-radius: 16px; border: 1px solid #eee; padding: 22px 20px; display: flex; align-items: center; gap: 16px; cursor: pointer; }
 .top-card:active { opacity: 0.75; }
@@ -187,6 +190,8 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
     <div class="badge">⚡ ELECTRICAL WORK</div>
     <div class="title">現場日報</div>
     <div class="sub">今日も一日お疲れ様です</div>
+    <!-- 管理者モードの切り替え（パスワードで ON、もう一度押すと OFF） -->
+    <button type="button" class="admin-btn" id="adminBtn" onclick="toggleAdminMode()">🔒 管理者</button>
   </div>
   <div class="top-cards">
     <div class="top-card" onclick="showPage('reportPage')">
@@ -431,7 +436,7 @@ function escHtml(v) {
 
 /* ---------- 管理者モード ----------
  * 「現場・作業者管理」は管理者の端末にだけ出す。
- * URL の最後に ?admin を付けて開き、パスワードを入れるとその端末で有効になる（端末に記憶）。
+ * トップ画面右上の「🔒 管理者」ボタン（または URL に ?admin）でパスワードを入れると、その端末で有効になる（端末に記憶）。
  * ※ 画面に出さないだけの仕組み。GAS 側で止めているわけではない。
  */
 const ADMIN_KEY = 'nippou_admin';
@@ -443,7 +448,25 @@ function isAdmin() {
 }
 
 function applyAdminMode() {
-  document.getElementById('adminCard').style.display = isAdmin() ? '' : 'none';
+  const on = isAdmin();
+  document.getElementById('adminCard').style.display = on ? '' : 'none';
+  const btn = document.getElementById('adminBtn');
+  btn.textContent = on ? '🔓 管理者モード' : '🔒 管理者';
+  btn.classList.toggle('on', on);
+}
+
+// トップ画面右上のボタン：OFF ならパスワードを聞いて ON、ON なら解除
+async function toggleAdminMode() {
+  if (isAdmin()) { endAdminMode(); return; }
+  const pass = prompt('管理者パスワードを入力してください');
+  if (pass === null) return;
+  if (await sha256Hex(pass) === ADMIN_PASS_HASH) {
+    try { localStorage.setItem(ADMIN_KEY, 'yes'); } catch(e) {}
+    applyAdminMode();
+    showToast('管理者モードにしました', 'green');
+  } else {
+    showToast('パスワードが違います', 'red');
+  }
 }
 
 async function sha256Hex(text) {
@@ -456,15 +479,7 @@ async function checkAdminUrl() {
   // URL から ?admin を消しておく（ホーム画面に追加したときに残らないように）
   history.replaceState(null, '', location.pathname);
   if (isAdmin()) { showToast('この端末は管理者モードです', 'green'); return; }
-  const pass = prompt('管理者パスワードを入力してください');
-  if (pass === null) return;
-  if (await sha256Hex(pass) === ADMIN_PASS_HASH) {
-    try { localStorage.setItem(ADMIN_KEY, 'yes'); } catch(e) {}
-    applyAdminMode();
-    showToast('管理者モードにしました', 'green');
-  } else {
-    showToast('パスワードが違います', 'red');
-  }
+  toggleAdminMode();
 }
 
 function endAdminMode() {
