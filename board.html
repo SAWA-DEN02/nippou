@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="黒板カメラ">
+<meta name="theme-color" content="#0a0a1a">
+<title>黒板カメラ</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0a0a1a; color: #fff; min-height: 100vh; }
+.container { padding: 8px 16px 40px; max-width: 480px; margin: auto; }
+.back-link { display: inline-block; color: rgba(255,255,255,0.5); font-size: 13px; text-decoration: none; padding: 6px 0; background: none; border: none; cursor: pointer; font-family: inherit; }
+.top-title { text-align: center; padding: 4px 0 14px; }
+.top-title .badge { display: inline-block; border: 1px solid #1D9E75; color: #1D9E75; font-size: 9px; font-weight: 700; padding: 2px 8px; border-radius: 99px; letter-spacing: 0.1em; margin-bottom: 6px; }
+.top-title .title { font-size: 17px; font-weight: 700; text-shadow: 0 0 10px rgba(29,158,117,0.8); }
+.screen { display: none; }
+.screen.active { display: block; }
+.preview-wrap { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 14px; text-align: center; }
+#homePreview { width: 100%; max-width: 360px; }
+.sub-btn { margin-top: 10px; background: none; border: 1px solid rgba(29,158,117,0.5); color: #1D9E75; border-radius: 10px; padding: 9px 16px; font-size: 14px; cursor: pointer; }
+.big-btn { display: flex; align-items: center; gap: 14px; width: 100%; margin-top: 14px; padding: 18px; border-radius: 14px; border: 1px solid rgba(29,158,117,0.5); background: rgba(29,158,117,0.15); color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; text-align: left; font-family: inherit; }
+.big-btn .icon { font-size: 28px; }
+.big-btn small { display: block; font-size: 12px; font-weight: 400; color: rgba(255,255,255,0.55); margin-top: 3px; }
+.big-btn:active { background: rgba(29,158,117,0.3); }
+
+/* 写真（またはカメラ）の上に黒板を重ねる場所 */
+.stage { position: relative; width: 100%; margin: 0 auto; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
+.stage video, .stage img { display: block; width: 100%; height: 100%; }
+.stage .board { position: absolute; cursor: move; box-shadow: 0 0 0 1px rgba(255,255,255,0.4); }
+.tools { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 13px; color: rgba(255,255,255,0.6); }
+.tools input[type=range] { flex: 1; accent-color: #1D9E75; }
+.hint { font-size: 12px; color: rgba(255,255,255,0.45); line-height: 1.6; text-align: center; }
+.btn { width: 100%; margin-top: 10px; padding: 14px; border-radius: 12px; border: none; background: #1D9E75; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.btn.gray { background: rgba(255,255,255,0.1); color: #fff; font-weight: 500; font-size: 14px; }
+.btn:disabled { opacity: 0.5; }
+.row-btns { display: flex; gap: 8px; }
+.row-btns .btn { flex: 1; }
+.shutter { display: block; width: 72px; height: 72px; border-radius: 50%; border: 4px solid #fff; background: #1D9E75; margin: 6px auto 0; cursor: pointer; box-shadow: 0 0 12px rgba(29,158,117,0.6); }
+.shutter:active { transform: scale(0.94); }
+.count { text-align: center; font-size: 13px; color: rgba(255,255,255,0.6); margin-bottom: 8px; }
+
+/* 黒板の内容を入れる画面 */
+.modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 500; align-items: flex-end; }
+.modal-bg.show { display: flex; }
+.modal { background: #1a1a2e; border-radius: 20px 20px 0 0; padding: 18px 16px 30px; width: 100%; max-width: 480px; margin: 0 auto; border-top: 1px solid rgba(29,158,117,0.4); max-height: 90vh; overflow-y: auto; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.modal-head b { font-size: 17px; }
+.modal-close { background: none; border: none; color: rgba(255,255,255,0.5); font-size: 26px; cursor: pointer; }
+.label { font-size: 12px; color: rgba(255,255,255,0.5); margin: 12px 0 6px; }
+.input { width: 100%; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.15); border-radius: 10px; color: #fff; font-size: 16px; padding: 10px 12px; font-family: inherit; }
+.input:focus { outline: none; border-color: #1D9E75; }
+select.input option { background: #1a1a2e; }
+textarea.input { min-height: 64px; resize: vertical; }
+.flex { display: flex; gap: 8px; }
+.flex > * { flex: 1; min-width: 0; }
+#toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 12px 22px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 999; max-width: 86vw; text-align: center; line-height: 1.5; color: #fff; background: #1D9E75; }
+#toast.red { background: #e53935; }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- はじめの画面 -->
+  <div class="screen active" id="homeScreen">
+    <a class="back-link" href="./">‹ 日報アプリへ</a>
+    <div class="top-title">
+      <div class="badge">⚡ ELECTRICAL WORK</div>
+      <div class="title">📸 黒板カメラ</div>
+    </div>
+    <div class="preview-wrap">
+      <canvas id="homePreview"></canvas>
+      <div><button class="sub-btn" onclick="openForm()">✏️ 黒板の内容を変える</button></div>
+    </div>
+    <button class="big-btn" onclick="startCamera()">
+      <span class="icon">📷</span><span>黒板＋撮影<small>黒板を見ながらその場で撮る</small></span>
+    </button>
+    <button class="big-btn" onclick="document.getElementById('pickInput').click()">
+      <span class="icon">🖼</span><span>写真に後付け<small>撮ってある写真に黒板を付ける（何枚でも）</small></span>
+    </button>
+    <input type="file" id="pickInput" accept="image/*" multiple style="display:none" onchange="onPick(this)">
+    <input type="file" id="snapInput" accept="image/*" capture="environment" style="display:none" onchange="onPick(this)">
+  </div>
+
+  <!-- カメラの画面 -->
+  <div class="screen" id="cameraScreen">
+    <button class="back-link" onclick="goHome()">‹ もどる</button>
+    <div class="stage" id="camStage">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas class="board" id="camBoard"></canvas>
+    </div>
+    <div class="tools">黒板の大きさ<input type="range" min="15" max="90" id="camSize" oninput="onSize(this.value)"></div>
+    <div class="hint">黒板は指でずらせます</div>
+    <button class="shutter" onclick="snap()" aria-label="撮影"></button>
+    <div style="text-align:center;margin-top:10px;"><button class="sub-btn" onclick="openForm()">✏️ 黒板の内容</button></div>
+  </div>
+
+  <!-- 黒板を付けて保存する画面 -->
+  <div class="screen" id="editScreen">
+    <button class="back-link" onclick="leaveEdit()">‹ もどる</button>
+    <div class="count" id="editCount"></div>
+    <div class="stage" id="editStage">
+      <img id="editImg" alt="">
+      <canvas class="board" id="editBoard"></canvas>
+    </div>
+    <div class="tools">黒板の大きさ<input type="range" min="15" max="90" id="editSize" oninput="onSize(this.value)"></div>
+    <div class="hint">黒板は指でずらせます</div>
+    <button class="btn" id="saveBtn" onclick="saveImage()">💾 保存・共有</button>
+    <div class="row-btns">
+      <button class="btn gray" onclick="openForm()">✏️ 黒板の内容</button>
+      <button class="btn gray" id="nextBtn" onclick="nextPhoto()">次の写真 ›</button>
+    </div>
+  </div>
+</div>
+
+<!-- 黒板の内容 -->
+<div class="modal-bg" id="formBg" onclick="if (event.target === this) closeForm()">
+  <div class="modal">
+    <div class="modal-head"><b>黒板の内容</b><button class="modal-close" onclick="closeForm()">×</button></div>
+    <div class="label">工事名（現場名）</div>
+    <select class="input" id="fSite" onchange="onSiteSelect()"></select>
+    <input type="text" class="input" id="fSiteText" placeholder="工事名を入力" style="margin-top:8px;display:none;">
+    <div class="flex">
+      <div><div class="label">日付</div><input type="date" class="input" id="fDate"></div>
+      <div><div class="label">工種</div><input type="text" class="input" id="fKind" list="kindList" placeholder="例：幹線工事"></div>
+    </div>
+    <datalist id="kindList">
+      <option>施工前</option><option>施工中</option><option>施工後</option>
+      <option>幹線工事</option><option>配管工事</option><option>配線工事</option><option>盤設置</option>
+      <option>照明器具取付</option><option>コンセント・スイッチ</option><option>弱電工事</option>
+      <option>接地工事</option><option>絶縁抵抗測定</option><option>接地抵抗測定</option><option>試運転</option>
+    </datalist>
+    <div class="label">場所（位置）</div>
+    <input type="text" class="input" id="fPlace" placeholder="例：2F 廊下">
+    <div class="flex">
+      <div><div class="label">施工者</div><input type="text" class="input" id="fBuilder"></div>
+      <div><div class="label">立会者</div><input type="text" class="input" id="fWitness" placeholder="空欄なら出しません"></div>
+    </div>
+    <div class="label">備考</div>
+    <textarea class="input" id="fNote" placeholder="例：絶縁抵抗 100MΩ以上（空欄なら出しません）"></textarea>
+    <button class="btn" onclick="applyForm()">この内容にする</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const GAS_URL = 'https://script.google.com/macros/s/AKfycbyFkpTdMK815NKHOgawnBzSs6CYLKudXZMunQsD2aBZG0d6FsdDZWmWIwhuii7S-AEy/exec';
+const STORE_KEY = 'board_v1';
+const OTHER = '__other__';
+
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function showToast(msg, red) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.className = red ? 'red' : ''; t.style.opacity = '1';
+  setTimeout(() => { t.style.opacity = '0'; }, 2500);
+}
+
+/* ---------- 黒板の内容（端末に覚えておく） ---------- */
+
+let board = { site: '', date: '', kind: '', place: '', builder: 'さわでん', witness: '', note: '' };
+// 黒板の位置と大きさは、写真の幅・高さに対する割合で持つ（どの大きさの写真でも同じ見た目になる）
+let pos = { x: 0.03, y: 0.6, w: 0.42 };
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+  if (saved) { Object.assign(board, saved.board || {}); Object.assign(pos, saved.pos || {}); }
+} catch(e) {}
+// 日付は毎回「今日」から始める
+board.date = todayStr();
+
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ board: { ...board, date: '' }, pos })); } catch(e) {}
+}
+
+let sites = [];
+try { sites = JSON.parse(localStorage.getItem('board_sites') || '[]'); } catch(e) {}
+fetch(GAS_URL + '?type=sites').then(r => r.json()).then(d => {
+  if (d.status === 'ok') {
+    sites = d.data.map(String);
+    try { localStorage.setItem('board_sites', JSON.stringify(sites)); } catch(e) {}
+  }
+}).catch(() => {});
+
+function openForm() {
+  const sel = document.getElementById('fSite');
+  const list = sites.slice();
+  sel.innerHTML = '<option value="">（選んでください）</option>'
+    + list.map((s, i) => `<option value="${i}">${s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}</option>`).join('')
+    + `<option value="${OTHER}">＋ 一覧に無い工事名を入れる</option>`;
+  const idx = list.indexOf(board.site);
+  const text = document.getElementById('fSiteText');
+  if (idx >= 0) { sel.value = String(idx); text.style.display = 'none'; text.value = ''; }
+  else if (board.site) { sel.value = OTHER; text.style.display = ''; text.value = board.site; }
+  else { sel.value = ''; text.style.display = 'none'; text.value = ''; }
+  window._formSites = list;
+  document.getElementById('fDate').value = board.date;
+  document.getElementById('fKind').value = board.kind;
+  document.getElementById('fPlace').value = board.place;
+  document.getElementById('fBuilder').value = board.builder;
+  document.getElementById('fWitness').value = board.witness;
+  document.getElementById('fNote').value = board.note;
+  document.getElementById('formBg').classList.add('show');
+}
+function onSiteSelect() {
+  const v = document.getElementById('fSite').value;
+  document.getElementById('fSiteText').style.display = v === OTHER ? '' : 'none';
+}
+function closeForm() { document.getElementById('formBg').classList.remove('show'); }
+function applyForm() {
+  const v = document.getElementById('fSite').value;
+  board.site = v === OTHER ? document.getElementById('fSiteText').value.trim() : (v === '' ? '' : window._formSites[Number(v)]);
+  board.date = document.getElementById('fDate').value || todayStr();
+  board.kind = document.getElementById('fKind').value.trim();
+  board.place = document.getElementById('fPlace').value.trim();
+  board.builder = document.getElementById('fBuilder').value.trim();
+  board.witness = document.getElementById('fWitness').value.trim();
+  board.note = document.getElementById('fNote').value.trim();
+  persist();
+  closeForm();
+  redrawAll();
+}
+
+/* ---------- 黒板を描く ---------- */
+
+// 黒板に出す行。工事名と日付はいつも出し、ほかは入っているものだけ出す
+function boardRows() {
+  const d = board.date ? board.date.split('-') : null;
+  const rows = [['工事名', board.site], ['工　種', board.kind], ['場　所', board.place],
+    ['施工者', board.builder], ['立会者', board.witness], ['日　付', d ? `${d[0]}年${Number(d[1])}月${Number(d[2])}日` : ''], ['備　考', board.note]];
+  return rows.filter(([k, v]) => v || k === '工事名' || k === '日　付');
+}
+
+// 文字を幅に合わせて折り返す（日本語は1文字ずつ見る）
+function wrapText(ctx, text, maxW, maxLines) {
+  const lines = [];
+  String(text || '').split('\n').forEach(part => {
+    let line = '';
+    for (const ch of part) {
+      // 「。」「、」などは行の頭に来ないよう、前の行にぶら下げる
+      if (ctx.measureText(line + ch).width > maxW && line && !/[、。，．）」』！？!?,.)]/.test(ch)) { lines.push(line); line = ch; }
+      else line += ch;
+    }
+    lines.push(line);
+  });
+  if (lines.length > maxLines) { lines.length = maxLines; lines[maxLines - 1] = lines[maxLines - 1].slice(0, -1) + '…'; }
+  return lines;
+}
+
+// 幅 w の黒板を (x, y) に描く。描いた高さを返す。h だけ知りたいときは draw=false
+function drawBoard(ctx, x, y, w, draw = true) {
+  const u = w / 20;
+  const pad = u * 0.5;
+  const labelW = u * 4.6;
+  const fs = u * 0.95;
+  const lineH = fs * 1.35;
+  const rowPad = u * 0.35;
+  ctx.font = `600 ${fs}px "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif`;
+  const valueW = w - pad * 2 - labelW - u * 0.6;
+  const rows = boardRows().map(([k, v]) => {
+    const lines = wrapText(ctx, v, valueW, k === '備　考' ? 3 : 2);
+    return { k, lines, h: lines.length * lineH + rowPad * 2 };
+  });
+  const h = pad * 2 + rows.reduce((s, r) => s + r.h, 0);
+  if (!draw) return h;
+
+  ctx.save();
+  // 黒板の板と白い枠
+  ctx.fillStyle = '#1f4a38';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#f4f1e8';
+  ctx.lineWidth = Math.max(1, u * 0.12);
+  ctx.strokeRect(x + pad * 0.5, y + pad * 0.5, w - pad, h - pad);
+  ctx.fillStyle = '#ffffff';
+  ctx.textBaseline = 'middle';
+  let cy = y + pad;
+  rows.forEach((r, i) => {
+    // 項目名と内容の間の縦線・行の区切り線
+    ctx.beginPath();
+    ctx.moveTo(x + pad + labelW, cy); ctx.lineTo(x + pad + labelW, cy + r.h);
+    if (i > 0) { ctx.moveTo(x + pad * 0.5, cy); ctx.lineTo(x + w - pad * 0.5, cy); }
+    ctx.stroke();
+    ctx.fillStyle = '#f7e9a8';
+    ctx.fillText(r.k, x + pad + u * 0.4, cy + r.h / 2);
+    ctx.fillStyle = '#ffffff';
+    r.lines.forEach((ln, j) => ctx.fillText(ln, x + pad + labelW + u * 0.4, cy + rowPad + lineH * (j + 0.5)));
+    cy += r.h;
+  });
+  ctx.restore();
+  return h;
+}
+
+// 画面に出す黒板（canvas 要素）を描き直す。dispW は黒板の表示幅（CSS px）
+function paintBoardCanvas(canvas, dispW) {
+  const dpr = window.devicePixelRatio || 1;
+  const tmp = canvas.getContext('2d');
+  const h = drawBoard(tmp, 0, 0, dispW * dpr, false);
+  canvas.width = Math.round(dispW * dpr);
+  canvas.height = Math.round(h);
+  canvas.style.width = dispW + 'px';
+  canvas.style.height = (h / dpr) + 'px';
+  drawBoard(canvas.getContext('2d'), 0, 0, canvas.width);
+}
+
+function redrawHome() {
+  const c = document.getElementById('homePreview');
+  const w = Math.min(360, c.parentElement.clientWidth - 28);
+  paintBoardCanvas(c, w);
+}
+
+/* ---------- 写真の上で黒板を動かす ---------- */
+
+let activeStage = null, activeBoard = null;
+
+function layoutBoard() {
+  if (!activeStage || !activeStage.clientWidth) return;
+  const sw = activeStage.clientWidth, sh = activeStage.clientHeight;
+  paintBoardCanvas(activeBoard, sw * pos.w);
+  const bh = activeBoard.offsetHeight;
+  // はみ出さないように戻す
+  pos.x = Math.min(Math.max(pos.x, 0), Math.max(0, 1 - pos.w));
+  pos.y = Math.min(Math.max(pos.y, 0), Math.max(0, 1 - bh / sh));
+  activeBoard.style.left = (pos.x * sw) + 'px';
+  activeBoard.style.top = (pos.y * sh) + 'px';
+}
+
+function setupDrag(stage, boardEl) {
+  let start = null;
+  boardEl.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    boardEl.setPointerCapture(e.pointerId);
+    start = { px: e.clientX, py: e.clientY, x: pos.x, y: pos.y };
+  });
+  boardEl.addEventListener('pointermove', e => {
+    if (!start) return;
+    pos.x = start.x + (e.clientX - start.px) / stage.clientWidth;
+    pos.y = start.y + (e.clientY - start.py) / stage.clientHeight;
+    layoutBoard();
+  });
+  const end = () => { if (start) { start = null; persist(); } };
+  boardEl.addEventListener('pointerup', end);
+  boardEl.addEventListener('pointercancel', end);
+}
+
+function onSize(v) {
+  pos.w = Number(v) / 100;
+  layoutBoard();
+  persist();
+}
+
+function redrawAll() {
+  redrawHome();
+  layoutBoard();
+}
+
+function show(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === id));
+  window.scrollTo(0, 0);
+}
+
+/* ---------- 黒板＋撮影 ---------- */
+
+let stream = null;
+
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    // カメラの画面が使えない端末は、ふつうのカメラで撮ってから黒板を付ける
+    document.getElementById('snapInput').click();
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false
+    });
+  } catch(e) {
+    showToast('カメラを使えませんでした。ふつうのカメラで撮ってから黒板を付けます', true);
+    document.getElementById('snapInput').click();
+    return;
+  }
+  const video = document.getElementById('video');
+  video.srcObject = stream;
+  show('cameraScreen');
+  activeStage = document.getElementById('camStage');
+  activeBoard = document.getElementById('camBoard');
+  document.getElementById('camSize').value = Math.round(pos.w * 100);
+  video.onloadedmetadata = () => {
+    fitStage(activeStage, video.videoWidth, video.videoHeight);
+    layoutBoard();
+  };
+}
+
+function stopCamera() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  document.getElementById('video').srcObject = null;
+}
+
+// 写真の縦横比に合わせて表示枠の大きさを決める（縦長の写真でも画面に収まるように）
+function fitStage(stage, w, h) {
+  const maxW = stage.parentElement.clientWidth;
+  const maxH = window.innerHeight * 0.62;
+  let dw = maxW, dh = maxW * h / w;
+  if (dh > maxH) { dh = maxH; dw = maxH * w / h; }
+  stage.style.width = dw + 'px';
+  stage.style.height = dh + 'px';
+}
+
+function snap() {
+  const video = document.getElementById('video');
+  if (!video.videoWidth) return;
+  const c = document.createElement('canvas');
+  c.width = video.videoWidth; c.height = video.videoHeight;
+  c.getContext('2d').drawImage(video, 0, 0);
+  stopCamera();
+  c.toBlob(blob => {
+    queue = [blob]; queueIndex = 0; fromCamera = true;
+    openEdit();
+  }, 'image/jpeg', 0.95);
+}
+
+/* ---------- 写真に黒板を付けて保存 ---------- */
+
+let queue = [], queueIndex = 0, fromCamera = false, currentUrl = null;
+
+function onPick(input) {
+  const files = Array.from(input.files || []).filter(f => /^image\//.test(f.type) || !f.type);
+  input.value = '';
+  if (!files.length) return;
+  queue = files; queueIndex = 0; fromCamera = false;
+  openEdit();
+}
+
+function openEdit() {
+  show('editScreen');
+  activeStage = document.getElementById('editStage');
+  activeBoard = document.getElementById('editBoard');
+  document.getElementById('editSize').value = Math.round(pos.w * 100);
+  loadQueueItem();
+}
+
+function loadQueueItem() {
+  const img = document.getElementById('editImg');
+  if (currentUrl) URL.revokeObjectURL(currentUrl);
+  currentUrl = URL.createObjectURL(queue[queueIndex]);
+  img.onload = () => {
+    fitStage(activeStage, img.naturalWidth, img.naturalHeight);
+    layoutBoard();
+  };
+  img.onerror = () => showToast('この写真は開けませんでした', true);
+  img.src = currentUrl;
+  document.getElementById('editCount').textContent = queue.length > 1 ? `${queueIndex + 1} / ${queue.length} 枚目` : '';
+  const next = document.getElementById('nextBtn');
+  next.textContent = fromCamera ? '📷 もう1枚撮る' : (queueIndex + 1 < queue.length ? '次の写真 ›' : '写真を選び直す');
+}
+
+function nextPhoto() {
+  if (fromCamera) { startCamera(); return; }
+  if (queueIndex + 1 < queue.length) { queueIndex++; loadQueueItem(); }
+  else document.getElementById('pickInput').click();
+}
+
+function leaveEdit() {
+  if (currentUrl) { URL.revokeObjectURL(currentUrl); currentUrl = null; }
+  activeStage = activeBoard = null;
+  if (fromCamera) startCamera(); else goHome();
+}
+
+function goHome() {
+  stopCamera();
+  activeStage = activeBoard = null;
+  show('homeScreen');
+  redrawHome();
+}
+
+function fileName() {
+  const clean = s => String(s || '').replace(/[\\/:*?"<>|\s　]+/g, '');
+  const parts = [board.date.replace(/-/g, ''), clean(board.site), clean(board.kind), clean(board.place)].filter(Boolean);
+  const t = new Date();
+  parts.push(String(t.getHours()).padStart(2, '0') + String(t.getMinutes()).padStart(2, '0') + String(t.getSeconds()).padStart(2, '0'));
+  return parts.join('_') + '.jpg';
+}
+
+async function saveImage() {
+  const img = document.getElementById('editImg');
+  if (!img.naturalWidth) return;
+  const btn = document.getElementById('saveBtn');
+  btn.disabled = true;
+  try {
+    // 元の写真の大きさのまま、画面で見た位置・大きさで黒板を描き込む
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, W, H);
+    drawBoard(ctx, pos.x * W, pos.y * H, pos.w * W);
+    const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.9));
+    const file = new File([blob], fileName(), { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        // iPhone は共有メニューの「画像を保存」で写真に入る。LINE などにもそのまま送れる
+        await navigator.share({ files: [file] });
+        showToast('できました');
+      } catch(e) {
+        if (e.name !== 'AbortError') download(blob, file.name);
+      }
+    } else {
+      download(blob, file.name);
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  showToast('保存しました');
+}
+
+/* ---------- はじめに ---------- */
+
+setupDrag(document.getElementById('camStage'), document.getElementById('camBoard'));
+setupDrag(document.getElementById('editStage'), document.getElementById('editBoard'));
+// 画面を回したときは、表示枠の大きさから計算し直す
+window.addEventListener('resize', () => {
+  if (!activeStage) return;
+  const video = document.getElementById('video'), img = document.getElementById('editImg');
+  if (activeStage.id === 'camStage' && video.videoWidth) fitStage(activeStage, video.videoWidth, video.videoHeight);
+  if (activeStage.id === 'editStage' && img.naturalWidth) fitStage(activeStage, img.naturalWidth, img.naturalHeight);
+  layoutBoard();
+});
+redrawHome();
+</script>
+</body>
+</html>
