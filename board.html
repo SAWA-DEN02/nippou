@@ -103,9 +103,10 @@ textarea.input { min-height: 64px; resize: vertical; }
     <div class="stage" id="camStage">
       <video id="video" autoplay playsinline muted></video>
       <canvas class="board" id="camBoard"></canvas>
+      <canvas id="camOverlay" style="position:absolute;left:0;top:0;pointer-events:none;display:none;"></canvas>
     </div>
     <div class="tools">黒板の大きさ<input type="range" min="15" max="90" id="camSize" oninput="onSize(this.value)"></div>
-    <div class="hint">黒板は指でずらせます</div>
+    <div class="hint" id="rotHint">黒板は指でずらせます</div>
     <button class="shutter" onclick="snap()" aria-label="撮影"></button>
     <div style="text-align:center;margin-top:10px;"><button class="sub-btn" onclick="openForm()">✏️ 黒板の内容</button></div>
   </div>
@@ -508,13 +509,19 @@ function setupDrag(stage, boardEl) {
 
 function onSize(v) {
   pos.w = Number(v) / 100;
-  layoutBoard();
+  refreshBoard();
   persist();
 }
 
 function redrawAll() {
   redrawHome();
-  layoutBoard();
+  refreshBoard();
+}
+
+// カメラの画面なら向きも考えて描き直す。それ以外はふつうに黒板を置き直す
+function refreshBoard() {
+  if (document.getElementById('cameraScreen').classList.contains('active')) updateCamOverlay();
+  else layoutBoard();
 }
 
 function show(id) {
@@ -532,10 +539,20 @@ async function startCamera() {
     document.getElementById('snapInput').click();
     return;
   }
+  // スマホの傾きを読む許可（iPhone はボタンを押したときにしか聞けない）
+  startTiltWatch();
   try {
+    // ふつうのカメラと同じ 4:3 の、いちばん大きいサイズで頼む（小さいサイズだと切り取られて狭く写る機種がある）
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 4032 }, height: { ideal: 3024 }, aspectRatio: { ideal: 4 / 3 } },
+      audio: false
     });
+    // ズームが効く機種は 1倍に戻しておく
+    const track = stream.getVideoTracks()[0];
+    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.zoom && caps.zoom.min <= 1 && caps.zoom.max >= 1) {
+      track.applyConstraints({ advanced: [{ zoom: 1 }] }).catch(() => {});
+    }
   } catch(e) {
     showToast('カメラを使えませんでした。ふつうのカメラで撮ってから黒板を付けます', true);
     document.getElementById('snapInput').click();
@@ -549,13 +566,106 @@ async function startCamera() {
   document.getElementById('camSize').value = Math.round(pos.w * 100);
   video.onloadedmetadata = () => {
     fitStage(activeStage, video.videoWidth, video.videoHeight);
-    layoutBoard();
+    camRot = null;
+    updateCamOverlay();
   };
 }
 
 function stopCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('video').srcObject = null;
+}
+
+/* ---------- 横向きで撮る ----------
+ * 画面の回転ロックがかかっていると、スマホを横にしてもカメラの映像は縦のまま（中身が横倒し）になる。
+ * スマホの傾き（重力の向き）から、写真を何度回せばまっすぐになるかを出して、
+ * 撮るときに写真を回し、撮っている間の黒板も同じだけ回して見せる。
+ * 回転の角度は「時計回りが正」。90 なら写真を反時計回りに 90° 回すとまっすぐになる（スマホの上が左）。
+ */
+let deviceRot = 0;      // スマホ本体の向き 0 / 90（上が左）/ -90（上が右）/ 180
+let camRot = null;      // いまカメラの黒板を描いている回転（変わったときだけ描き直す）
+let tiltStarted = false;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+function startTiltWatch() {
+  if (tiltStarted || typeof DeviceMotionEvent === 'undefined') return;
+  const begin = () => { tiltStarted = true; window.addEventListener('devicemotion', onMotion); };
+  if (typeof DeviceMotionEvent.requestPermission === 'function') {
+    DeviceMotionEvent.requestPermission().then(r => { if (r === 'granted') begin(); }).catch(() => {});
+  } else {
+    begin();
+  }
+}
+
+function onMotion(e) {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null) return;
+  // iPhone は Android と符号が逆なのでそろえる（まっすぐ縦に持つと y が＋）
+  const s = IS_IOS ? -1 : 1;
+  const x = g.x * s, y = g.y * s;
+  // 平らに置いているときや、どっちつかずの傾きのときは前の向きのままにする
+  if (Math.max(Math.abs(x), Math.abs(y)) < 5) return;
+  let rot = deviceRot;
+  if (Math.abs(y) > Math.abs(x) * 1.4) rot = y > 0 ? 0 : 180;
+  else if (Math.abs(x) > Math.abs(y) * 1.4) rot = x > 0 ? 90 : -90;
+  if (rot !== deviceRot) { deviceRot = rot; updateCamOverlay(); }
+}
+
+// 画面そのものが回っている分を引いて、写真を回す角度を出す
+function neededRot() {
+  let screenAngle = 0;
+  if (screen.orientation && typeof screen.orientation.angle === 'number') screenAngle = screen.orientation.angle;
+  else if (typeof window.orientation === 'number') screenAngle = window.orientation;
+  let r = (deviceRot - screenAngle) % 360;
+  if (r > 180) r -= 360;
+  if (r <= -180) r += 360;
+  return r;
+}
+
+// 回したあとの写真の座標 → カメラ映像（画面）の座標 に変えるように ctx を動かす
+function applyStageTransform(ctx, rot, SW, SH) {
+  if (rot === 90) { ctx.translate(SW, 0); ctx.rotate(Math.PI / 2); }
+  else if (rot === -90) { ctx.translate(0, SH); ctx.rotate(-Math.PI / 2); }
+  else if (rot === 180) { ctx.translate(SW, SH); ctx.rotate(Math.PI); }
+}
+
+// 黒板が写真からはみ出さないように位置を戻す
+function clampPos(FW, FH) {
+  const tmp = document.createElement('canvas').getContext('2d');
+  const bh = drawBoard(tmp, 0, 0, pos.w * FW, false) / FH;
+  pos.x = Math.min(Math.max(pos.x, 0), Math.max(0, 1 - pos.w));
+  pos.y = Math.min(Math.max(pos.y, 0), Math.max(0, 1 - bh));
+}
+
+// カメラの画面の黒板。まっすぐ持っているときは指で動かせる黒板、横にしているときは回した黒板を重ねる
+function updateCamOverlay() {
+  if (!document.getElementById('cameraScreen').classList.contains('active')) return;
+  const rot = neededRot();
+  const boardEl = document.getElementById('camBoard');
+  const ov = document.getElementById('camOverlay');
+  const stage = document.getElementById('camStage');
+  document.getElementById('rotHint').textContent = rot === 0 ? '黒板は指でずらせます' : '横向きで撮ります（黒板を動かすときは縦に戻してね）';
+  if (rot === 0) {
+    ov.style.display = 'none';
+    boardEl.style.display = '';
+    layoutBoard();
+    camRot = 0;
+    return;
+  }
+  boardEl.style.display = 'none';
+  ov.style.display = '';
+  const dpr = window.devicePixelRatio || 1;
+  const SW = stage.clientWidth, SH = stage.clientHeight;
+  ov.width = Math.round(SW * dpr); ov.height = Math.round(SH * dpr);
+  ov.style.width = SW + 'px'; ov.style.height = SH + 'px';
+  const FW = (Math.abs(rot) === 90 ? SH : SW) * dpr, FH = (Math.abs(rot) === 90 ? SW : SH) * dpr;
+  clampPos(FW, FH);
+  const ctx = ov.getContext('2d');
+  ctx.save();
+  applyStageTransform(ctx, rot, ov.width, ov.height);
+  drawBoard(ctx, pos.x * FW, pos.y * FH, pos.w * FW);
+  ctx.restore();
+  camRot = rot;
 }
 
 // 写真の縦横比に合わせて表示枠の大きさを決める（縦長の写真でも画面に収まるように）
@@ -571,9 +681,17 @@ function fitStage(stage, w, h) {
 function snap() {
   const video = document.getElementById('video');
   if (!video.videoWidth) return;
+  // 横にして撮ったときは、写真を回してまっすぐにする
+  const rot = neededRot();
+  const vw = video.videoWidth, vh = video.videoHeight;
   const c = document.createElement('canvas');
-  c.width = video.videoWidth; c.height = video.videoHeight;
-  c.getContext('2d').drawImage(video, 0, 0);
+  const side = Math.abs(rot) === 90;
+  c.width = side ? vh : vw; c.height = side ? vw : vh;
+  const ctx = c.getContext('2d');
+  if (rot === 90) { ctx.translate(0, c.height); ctx.rotate(-Math.PI / 2); }
+  else if (rot === -90) { ctx.translate(c.width, 0); ctx.rotate(Math.PI / 2); }
+  else if (rot === 180) { ctx.translate(vw, vh); ctx.rotate(Math.PI); }
+  ctx.drawImage(video, 0, 0);
   stopCamera();
   c.toBlob(blob => {
     queue = [blob]; queueIndex = 0; fromCamera = true;
@@ -693,7 +811,7 @@ window.addEventListener('resize', () => {
   const video = document.getElementById('video'), img = document.getElementById('editImg');
   if (activeStage.id === 'camStage' && video.videoWidth) fitStage(activeStage, video.videoWidth, video.videoHeight);
   if (activeStage.id === 'editStage' && img.naturalWidth) fitStage(activeStage, img.naturalWidth, img.naturalHeight);
-  layoutBoard();
+  refreshBoard();
 });
 redrawHome();
 </script>
