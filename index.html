@@ -106,6 +106,26 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
 .history-item:active { background: #f5f5f5; }
 .history-date { font-size: 12px; color: #999; }
 .history-preview { font-size: 13px; color: #1a1a1a; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vlabel { display: flex; align-items: center; justify-content: space-between; }
+.mic-btn { background: #E1F5EE; border: 1px solid #b9e6d6; border-radius: 99px; font-size: 15px; line-height: 1; padding: 5px 12px; cursor: pointer; }
+.mic-btn:active { background: #c5ecdd; }
+.voice-hint { text-align: left; margin: -6px 0 14px; }
+.voice-flash { animation: voiceFlash 1.4s ease-out; }
+@keyframes voiceFlash { 0% { box-shadow: 0 0 0 3px #1D9E75; } 100% { box-shadow: 0 0 0 3px rgba(29,158,117,0); } }
+.voice-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 900; align-items: flex-end; }
+.voice-bg.show { display: flex; }
+.voice-sheet { background: #fff; width: 100%; max-width: 480px; margin: 0 auto; border-radius: 20px 20px 0 0; padding: 20px 16px 28px; max-height: 85vh; overflow-y: auto; }
+.voice-title { font-size: 17px; font-weight: 700; color: #1a1a1a; }
+.voice-ex { font-size: 12px; color: #888; margin-top: 4px; }
+.voice-live { margin-top: 14px; min-height: 64px; background: #f5f5f5; border-radius: 12px; padding: 14px; font-size: 18px; color: #1a1a1a; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+.voice-live.waiting { color: #999; font-size: 15px; }
+.voice-choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.voice-choices:empty { display: none; }
+.voice-choice { padding: 14px 16px; border-radius: 12px; border: 1px solid #1D9E75; background: #E1F5EE; color: #0F6E56; font-size: 16px; font-weight: 600; text-align: left; cursor: pointer; }
+.voice-choice.new { border-style: dashed; background: #fff; color: #555; font-weight: 400; font-size: 14px; }
+.voice-btns { display: flex; gap: 8px; margin-top: 16px; }
+.voice-main { flex: 2; padding: 14px; border-radius: 12px; border: none; background: #1D9E75; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
+.voice-cancel { flex: 1; padding: 14px; border-radius: 12px; border: 1px solid #ddd; background: #fff; color: #555; font-size: 15px; cursor: pointer; }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); padding: 12px 22px; border-radius: 20px; font-size: 14px; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 999; max-width: 86vw; text-align: center; line-height: 1.5; color: #fff; }
 .toast.show { opacity: 1; }
 .toast.green { background: #1D9E75; }
@@ -238,12 +258,13 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
 <div class="container">
   <button class="btn back" onclick="showPage('topPage')">← トップに戻る</button>
   <h2>日報入力</h2>
+  <p class="hint voice-hint">🎤 を押して話すと、その欄に入ります（手入力もそのまま使えます）</p>
   <div class="section">
-    <label>日付</label>
+    <label class="vlabel">日付<button type="button" class="mic-btn" onclick="startVoice('date')" aria-label="音声で入力">🎤</button></label>
     <input type="date" id="reportDate">
   </div>
   <div class="section">
-    <label>現場名</label>
+    <label class="vlabel">現場名<button type="button" class="mic-btn" onclick="startVoice('site')" aria-label="音声で入力">🎤</button></label>
     <div class="select-wrap">
       <select id="siteName" onchange="onSiteChange()">
         <option value="">選択してください</option>
@@ -259,13 +280,13 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
     </div>
   </div>
   <div class="section">
-    <label>作業者（複数選択可）</label>
+    <label class="vlabel">作業者（複数選択可）<button type="button" class="mic-btn" onclick="startVoice('workers')" aria-label="音声で入力">🎤</button></label>
     <div class="pills" id="workerPills">
       <div class="loading">読み込み中...</div>
     </div>
   </div>
   <div class="section">
-    <label>作業時間</label>
+    <label class="vlabel">作業時間<button type="button" class="mic-btn" onclick="startVoice('time')" aria-label="音声で入力">🎤</button></label>
     <div class="time-row">
       <!-- 基本は 8:00〜17:00 なので最初から入れておく（変更も可） -->
       <input type="time" id="startTime" value="08:00">
@@ -274,20 +295,20 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
     </div>
   </div>
   <div class="section">
-    <label>作業内容</label>
+    <label class="vlabel">作業内容<button type="button" class="mic-btn" onclick="startVoice('task')" aria-label="音声で入力">🎤</button></label>
     <div id="taskList"></div>
     <button class="add-btn" onclick="addTask()">＋ 作業を追加</button>
   </div>
   <div class="section">
-    <label>駐車場代（円）</label>
+    <label class="vlabel">駐車場代（円）<button type="button" class="mic-btn" onclick="startVoice('parking')" aria-label="音声で入力">🎤</button></label>
     <input type="number" id="parking" placeholder="例：500">
   </div>
   <div class="section">
-    <label>高速代（円）</label>
+    <label class="vlabel">高速代（円）<button type="button" class="mic-btn" onclick="startVoice('highway')" aria-label="音声で入力">🎤</button></label>
     <input type="number" id="highway" placeholder="例：1000">
   </div>
   <div class="section">
-    <label>備考</label>
+    <label class="vlabel">備考<button type="button" class="mic-btn" onclick="startVoice('notes')" aria-label="音声で入力">🎤</button></label>
     <textarea id="notes" placeholder="特記事項があれば入力してください"></textarea>
   </div>
   <div class="section">
@@ -427,6 +448,20 @@ select { width: 100%; padding: 16px 44px 16px 16px; border: 1px solid #ddd; bord
   </div>
 </div>
 
+<!-- 音声入力（voice.js）で開く画面 -->
+<div class="voice-bg" id="voiceBg" onclick="if (event.target === this) closeVoice()">
+  <div class="voice-sheet">
+    <div class="voice-title" id="voiceTitle"></div>
+    <div class="voice-ex" id="voiceEx"></div>
+    <div class="voice-live waiting" id="voiceLive"></div>
+    <div class="voice-choices" id="voiceChoices"></div>
+    <div class="voice-btns">
+      <button type="button" class="voice-main" id="voiceDoneBtn" onclick="voiceDone()">✓ これで入れる</button>
+      <button type="button" class="voice-main" id="voiceRetryBtn" onclick="startVoice(voiceField)" style="display:none;">🎤 もう一度話す</button>
+      <button type="button" class="voice-cancel" onclick="closeVoice()">やめる</button>
+    </div>
+  </div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -1224,5 +1259,6 @@ loadHistory();
 applyAdminMode();
 checkAdminUrl();
 </script>
+<script src="voice.js"></script>
 </body>
 </html>
