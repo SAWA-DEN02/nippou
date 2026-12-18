@@ -29,6 +29,13 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; b
 .stage { position: relative; width: 100%; margin: 0 auto; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }
 .stage video, .stage img { display: block; width: 100%; height: 100%; }
 .stage .board { position: absolute; cursor: move; box-shadow: 0 0 0 1px rgba(255,255,255,0.4); }
+.stage video { transform-origin: 50% 50%; }
+.zoom-bar { position: absolute; left: 0; right: 0; bottom: 10px; display: flex; justify-content: center; gap: 12px; z-index: 3; pointer-events: none; }
+.zoom-bar button { pointer-events: auto; width: 42px; height: 42px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.35); background: rgba(0,0,0,0.55); color: #fff; font-size: 13px; font-weight: 700; cursor: pointer; font-family: inherit; }
+.zoom-bar button.on { color: #ffd54f; border-color: #ffd54f; }
+.zoom-bar button span { display: inline-block; transition: transform 0.2s; }
+.zoom-label { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.6); color: #ffd54f; padding: 4px 12px; border-radius: 99px; font-size: 14px; font-weight: 700; opacity: 0; transition: opacity 0.3s; pointer-events: none; z-index: 3; }
+.zoom-label.show { opacity: 1; }
 .tools { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 13px; color: rgba(255,255,255,0.6); }
 .tools input[type=range] { flex: 1; accent-color: #1D9E75; }
 .hint { font-size: 12px; color: rgba(255,255,255,0.45); line-height: 1.6; text-align: center; }
@@ -103,10 +110,16 @@ textarea.input { min-height: 64px; resize: vertical; }
     <div class="stage" id="camStage">
       <video id="video" autoplay playsinline muted></video>
       <canvas class="board" id="camBoard"></canvas>
-      <canvas id="camOverlay" style="position:absolute;left:0;top:0;pointer-events:none;display:none;"></canvas>
+      <canvas id="camOverlay" style="position:absolute;left:0;top:0;pointer-events:none;display:none;touch-action:none;"></canvas>
+      <div class="zoom-label" id="zoomLabel"></div>
+      <div class="zoom-bar" id="zoomBar">
+        <button data-z="1" onclick="setZoom(1, true)"><span>1x</span></button>
+        <button data-z="2" onclick="setZoom(2, true)"><span>2x</span></button>
+        <button data-z="3" onclick="setZoom(3, true)"><span>3x</span></button>
+      </div>
     </div>
     <div class="tools">黒板の大きさ<input type="range" min="15" max="90" id="camSize" oninput="onSize(this.value)"></div>
-    <div class="hint" id="rotHint">黒板は指でずらせます</div>
+    <div class="hint" id="rotHint">黒板は指でずらせます・2本指でズーム</div>
     <button class="shutter" onclick="snap()" aria-label="撮影"></button>
     <div style="text-align:center;margin-top:10px;"><button class="sub-btn" onclick="openForm()">✏️ 黒板の内容</button></div>
   </div>
@@ -498,6 +511,8 @@ function setupDrag(stage, boardEl) {
   });
   boardEl.addEventListener('pointermove', e => {
     if (!start) return;
+    // 2本指になったらズームに切り替え、黒板は動かさない
+    if (pinchActive) { start = null; persist(); return; }
     pos.x = start.x + (e.clientX - start.px) / stage.clientWidth;
     pos.y = start.y + (e.clientY - start.py) / stage.clientHeight;
     layoutBoard();
@@ -547,12 +562,7 @@ async function startCamera() {
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 4032 }, height: { ideal: 3024 }, aspectRatio: { ideal: 4 / 3 } },
       audio: false
     });
-    // ズームが効く機種は 1倍に戻しておく
-    const track = stream.getVideoTracks()[0];
-    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
-    if (caps.zoom && caps.zoom.min <= 1 && caps.zoom.max >= 1) {
-      track.applyConstraints({ advanced: [{ zoom: 1 }] }).catch(() => {});
-    }
+    setupZoom(stream.getVideoTracks()[0]);
   } catch(e) {
     showToast('カメラを使えませんでした。ふつうのカメラで撮ってから黒板を付けます', true);
     document.getElementById('snapInput').click();
@@ -574,6 +584,122 @@ async function startCamera() {
 function stopCamera() {
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   document.getElementById('video').srcObject = null;
+  zoomHw = null;
+}
+
+/* ---------- ズーム ----------
+ * カメラ自体がズームできる機種（主に Android）はカメラのズームを使う。
+ * できない機種は映像を拡大して見せ、撮るときに真ん中を切り取る（そのぶん画素数は減る）。
+ */
+let zoom = 1, zoomMax = 4, zoomHw = null;
+let zoomBusy = false, zoomPending = null, zoomLabelTimer = null;
+let pinchActive = false;
+
+function setupZoom(track) {
+  zoom = 1; zoomHw = null; zoomMax = 4;
+  document.getElementById('video').style.transform = '';
+  const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+  if (caps.zoom && caps.zoom.min <= 1 && caps.zoom.max >= 1) {
+    // まず 1倍に戻す。2倍以上いける機種はカメラのズームを使う
+    track.applyConstraints({ advanced: [{ zoom: 1 }] }).catch(() => {});
+    if (caps.zoom.max >= 2) { zoomHw = track; zoomMax = Math.min(caps.zoom.max, 10); }
+  }
+  renderZoomBar();
+}
+
+function setZoom(z, showLabel) {
+  z = Math.min(Math.max(z, 1), zoomMax);
+  z = Math.round(z * 10) / 10;
+  if (z === zoom) return;
+  zoom = z;
+  if (zoomHw) applyHwZoom(z);
+  else document.getElementById('video').style.transform = z > 1 ? `scale(${z})` : '';
+  renderZoomBar();
+  if (showLabel) {
+    const l = document.getElementById('zoomLabel');
+    l.textContent = z.toFixed(1) + 'x';
+    l.style.transform = `translateX(-50%) rotate(${camRot || 0}deg)`;
+    l.classList.add('show');
+    clearTimeout(zoomLabelTimer);
+    zoomLabelTimer = setTimeout(() => l.classList.remove('show'), 900);
+  }
+}
+
+// カメラのズームは続けて頼むと詰まるので、前のが終わってから最新の値だけ送る
+function applyHwZoom(z) {
+  if (zoomBusy) { zoomPending = z; return; }
+  zoomBusy = true;
+  zoomHw.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {}).finally(() => {
+    zoomBusy = false;
+    if (zoomPending != null && zoomHw) { const p = zoomPending; zoomPending = null; applyHwZoom(p); }
+  });
+}
+
+// 1x/2x/3x ボタン。横向きのときは文字も回す
+function renderZoomBar() {
+  document.querySelectorAll('#zoomBar button').forEach(b => {
+    const p = Number(b.dataset.z);
+    b.style.display = p <= zoomMax + 0.01 ? '' : 'none';
+    b.classList.toggle('on', Math.abs(zoom - p) < 0.05);
+    b.firstElementChild.style.transform = `rotate(${camRot || 0}deg)`;
+  });
+}
+
+// 2本指でつまんでズーム（黒板の上からでも効く）
+function setupPinch(stage) {
+  const pts = new Map();
+  let pinch = null;
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  stage.addEventListener('pointerdown', e => {
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 2) { pinchActive = true; pinch = { d: dist() || 1, z: zoom }; }
+  });
+  stage.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size >= 2) setZoom(pinch.z * dist() / pinch.d, true);
+  });
+  const up = e => {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (pts.size === 0) pinchActive = false;
+  };
+  stage.addEventListener('pointerup', up);
+  stage.addEventListener('pointercancel', up);
+}
+
+// 横向きのときの黒板を指で動かす。画面上の指の位置を「回したあとの写真」の位置に直して動かす
+let camGeom = null;   // updateCamOverlay で入れる（CSS px）
+function setupRotDrag(ov) {
+  let start = null;
+  const toPhoto = e => {
+    const r = ov.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const { rot, SW, SH } = camGeom;
+    if (rot === 90) return { x: sy, y: SW - sx };
+    if (rot === -90) return { x: SH - sy, y: sx };
+    return { x: SW - sx, y: SH - sy };   // 180
+  };
+  ov.addEventListener('pointerdown', e => {
+    if (!camGeom) return;
+    const g = camGeom, p = toPhoto(e), m = 24;   // 指が少し外れていてもつかめるように
+    const bx = pos.x * g.FW, by = pos.y * g.FH, bw = pos.w * g.FW;
+    if (p.x < bx - m || p.x > bx + bw + m || p.y < by - m || p.y > by + g.bh + m) return;
+    e.preventDefault();
+    ov.setPointerCapture(e.pointerId);
+    start = { p, x: pos.x, y: pos.y, rot: g.rot };
+  });
+  ov.addEventListener('pointermove', e => {
+    if (!start) return;
+    if (pinchActive || !camGeom || camGeom.rot !== start.rot) { start = null; persist(); return; }
+    const p = toPhoto(e);
+    pos.x = start.x + (p.x - start.p.x) / camGeom.FW;
+    pos.y = start.y + (p.y - start.p.y) / camGeom.FH;
+    updateCamOverlay();
+  });
+  const end = () => { if (start) { start = null; persist(); } };
+  ov.addEventListener('pointerup', end);
+  ov.addEventListener('pointercancel', end);
 }
 
 /* ---------- 横向きで撮る ----------
@@ -644,16 +770,20 @@ function updateCamOverlay() {
   const boardEl = document.getElementById('camBoard');
   const ov = document.getElementById('camOverlay');
   const stage = document.getElementById('camStage');
-  document.getElementById('rotHint').textContent = rot === 0 ? '黒板は指でずらせます' : '横向きで撮ります（黒板を動かすときは縦に戻してね）';
+  document.getElementById('rotHint').textContent = rot === 0 ? '黒板は指でずらせます・2本指でズーム' : '横向きで撮ります（黒板は指でずらせます・2本指でズーム）';
   if (rot === 0) {
     ov.style.display = 'none';
+    ov.style.pointerEvents = 'none';
     boardEl.style.display = '';
     layoutBoard();
     camRot = 0;
+    camGeom = null;
+    renderZoomBar();
     return;
   }
   boardEl.style.display = 'none';
   ov.style.display = '';
+  ov.style.pointerEvents = 'auto';
   const dpr = window.devicePixelRatio || 1;
   const SW = stage.clientWidth, SH = stage.clientHeight;
   ov.width = Math.round(SW * dpr); ov.height = Math.round(SH * dpr);
@@ -663,9 +793,11 @@ function updateCamOverlay() {
   const ctx = ov.getContext('2d');
   ctx.save();
   applyStageTransform(ctx, rot, ov.width, ov.height);
-  drawBoard(ctx, pos.x * FW, pos.y * FH, pos.w * FW);
+  const bh = drawBoard(ctx, pos.x * FW, pos.y * FH, pos.w * FW);
   ctx.restore();
   camRot = rot;
+  camGeom = { rot, SW, SH, FW: FW / dpr, FH: FH / dpr, bh: bh / dpr };
+  renderZoomBar();
 }
 
 // 写真の縦横比に合わせて表示枠の大きさを決める（縦長の写真でも画面に収まるように）
@@ -683,7 +815,11 @@ function snap() {
   if (!video.videoWidth) return;
   // 横にして撮ったときは、写真を回してまっすぐにする
   const rot = neededRot();
-  const vw = video.videoWidth, vh = video.videoHeight;
+  const vw0 = video.videoWidth, vh0 = video.videoHeight;
+  // 映像を拡大して見せているときは、見えている真ん中だけを切り取る
+  const z = zoomHw ? 1 : zoom;
+  const vw = Math.round(vw0 / z), vh = Math.round(vh0 / z);
+  const cx = (vw0 - vw) / 2, cy = (vh0 - vh) / 2;
   const c = document.createElement('canvas');
   const side = Math.abs(rot) === 90;
   c.width = side ? vh : vw; c.height = side ? vw : vh;
@@ -691,7 +827,7 @@ function snap() {
   if (rot === 90) { ctx.translate(0, c.height); ctx.rotate(-Math.PI / 2); }
   else if (rot === -90) { ctx.translate(c.width, 0); ctx.rotate(Math.PI / 2); }
   else if (rot === 180) { ctx.translate(vw, vh); ctx.rotate(Math.PI); }
-  ctx.drawImage(video, 0, 0);
+  ctx.drawImage(video, cx, cy, vw, vh, 0, 0, vw, vh);
   stopCamera();
   c.toBlob(blob => {
     queue = [blob]; queueIndex = 0; fromCamera = true;
@@ -805,6 +941,8 @@ function download(blob, name) {
 
 setupDrag(document.getElementById('camStage'), document.getElementById('camBoard'));
 setupDrag(document.getElementById('editStage'), document.getElementById('editBoard'));
+setupPinch(document.getElementById('camStage'));
+setupRotDrag(document.getElementById('camOverlay'));
 // 画面を回したときは、表示枠の大きさから計算し直す
 window.addEventListener('resize', () => {
   if (!activeStage) return;
